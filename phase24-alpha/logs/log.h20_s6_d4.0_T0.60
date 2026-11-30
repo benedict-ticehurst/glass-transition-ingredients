@@ -1,0 +1,470 @@
+LAMMPS (22 Jul 2025 - Update 6)
+OMP_NUM_THREADS environment is not set. Defaulting to 1 thread.
+  using 1 OpenMP thread(s) per MPI task
+package omp 1
+using multi-threaded neighbor list subroutines
+# Phase 24: isothermal alpha relaxation resolved in z, next to an ideal frozen layer (d = 4) vs the plain crystal (d = 0).
+# Same start as Phase 23 (relax at T = 1, freeze z < d), then cool the mobile beads at q = 1e-3 to T, hold neq steps,
+# then nblk blocks of B steps; each block is one time origin with log-spaced dumps of the mobile beads (unwrapped).
+# Usage: lmp -in in.alpha -var tag h20_s1 -var src <equil data> -var d 4.0 -var T 0.55 -var seed 11111
+# Files: data/thermo_${out}.dat, data/dump_${out}_b<k>.gz, data/final_${out}.data
+variable        tag   index h20_s1
+variable        d     index 0
+variable        T     index 0.55
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        src   index ../phase3-films/data/equil_${tag}.data
+variable        src   index ../phase3-films/data/equil_h20_s6.data
+variable        nrel  index 100000
+variable        neq   index 100000
+variable        B     index 100000
+variable        nblk  index 4
+variable        nfr   index 45
+variable        Thi   equal 1.0
+variable        dt    equal 0.005
+variable        out   index  ${tag}_d${d}_T${T}
+variable        out   index  h20_s6_d${d}_T${T}
+variable        out   index  h20_s6_d4.0_T${T}
+variable        out   index  h20_s6_d4.0_T0.60
+include         in.rough_setup
+# Phase 24 copy of ../phase23-frozen/in.rough_setup (type 3 = frozen polymer beads).
+# Shared setup: Phase 3 equilibrated film on a ROUGH substrate (include from the other inputs).
+# Needs: ${src} (film data file), ${eps} (polymer-substrate LJ epsilon).
+#
+# Substrate: 3 frozen FCC (100) layers of LJ atoms (type 2), lattice constant a = 1.875
+#   -> square surface net, nearest neighbour a/sqrt2 = 1.33 sigma, 16 x 16 cells = 30 x 30 box.
+#   Beads sit in the 4-fold hollows, so the surface resists sliding (unlike the smooth 9-3 wall).
+#   Layers at z = 0, -0.94, -1.88 (top layer where the Phase 3 WCA wall was).
+#   Polymer-substrate: LJ(eps, sigma = 1, rc = 2.5). eps is set by calibrate.sh so the adsorption
+#   energy per area matches the smooth walls of Phase 6.
+# Groups: poly (type 1, integrated), sub (type 2, frozen, no forces between substrate atoms).
+
+units           lj
+atom_style      bond
+boundary        p p f
+pair_style      lj/cut 2.5
+pair_modify     shift yes
+bond_style      fene
+special_bonds   fene
+read_data       ${src} extra/atom/types 2
+read_data       ../phase3-films/data/equil_h20_s6.data extra/atom/types 2
+Reading data file ...
+  orthogonal box = (0 0 0) to (30 30 22)
+  1 by 1 by 1 MPI processor grid
+  reading atoms ...
+  15300 atoms
+  reading velocities ...
+  15300 velocities
+  scanning bonds ...
+  1 = max bonds/atom
+  orthogonal box = (0 0 0) to (30 30 22)
+  1 by 1 by 1 MPI processor grid
+  reading bonds ...
+  14994 bonds
+Finding 1-2 1-3 1-4 neighbors ...
+  special bond factors lj:    0        1        1       
+  special bond factors coul:  0        1        1       
+     2 = max # of 1-2 neighbors
+     2 = max # of special neighbors
+  special bonds CPU = 0.002 seconds
+  read_data CPU = 0.132 seconds
+mass            2 1.0
+pair_coeff      1 1 1.0 1.0 2.5
+pair_coeff      1 2 ${eps} 1.0 2.5
+pair_coeff      1 2 0.78 1.0 2.5
+pair_coeff      2 2 0.0 1.0 2.5
+pair_coeff      1 3 1.0 1.0 2.5
+pair_coeff      2*3 3 0.0 1.0 2.5
+mass            3 1.0
+bond_coeff      1 30.0 1.5 1.0 1.0
+
+variable        zh equal zhi
+change_box      all z final -2.5 ${zh}
+change_box      all z final -2.5 22
+Changing box ...
+  orthogonal box = (0 0 -2.5) to (30 30 22)
+lattice         fcc 0.606815 origin 0 0 0        # reduced density 4/a^3 with a = 1.875
+Lattice spacing in x,y,z = 1.8749998 1.8749998 1.8749998
+region          slab block INF INF INF INF -2.0 0.1 units box
+create_atoms    2 region slab
+Created 1536 atoms
+  using lattice units in orthogonal box = (0 0 -2.5) to (30 30 22)
+  create_atoms CPU = 0.002 seconds
+change_box      all boundary p p fs              # top shrink-wraps with the free surface
+Changing box ...
+
+group           poly type 1
+15300 atoms in group poly
+group           sub  type 2
+1536 atoms in group sub
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes exclude type 2 2
+comm_modify     cutoff 3.0
+timestep        0.005
+velocity        sub set 0 0 0
+compute         tp poly temp
+compute         eps poly group/group sub pair yes   # polymer-substrate energy (total)
+
+# film thickness from polymer beads only (same estimator as Phases 3/6)
+variable        z2   atom z*z
+compute         z2   poly reduce ave v_z2
+variable        zc   atom z
+compute         zm   poly reduce ave v_zc
+variable        h    equal sqrt(12*(c_z2-c_zm*c_zm))
+variable        A    equal lx*ly
+variable        V    equal v_A*v_h
+variable        Tc   equal c_tp
+variable        Ead  equal c_eps/v_A                # adsorption energy per area
+thermo_style    custom step temp pzz v_h v_Ead pe
+thermo_modify   temp tp flush yes
+WARNING: Temperature for thermo pressure is not for group all (src/thermo.cpp:569)
+thermo          10000
+
+# ---- 1. relax at T = 1, as Phases 21/23 ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+velocity        poly create 1 ${seed} dist gaussian
+velocity        poly create 1 66666 dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+fix             1 poly nvt temp 1 ${Thi} 0.5
+fix             1 poly nvt temp 1 1 0.5
+run             ${nrel}
+run             40000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 17
+  2 neighbor lists, perpetual/occasional/extra = 1 1 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 10.61 | 10.61 | 10.61 Mbytes
+   Step          Temp           Pzz            v_h           v_Ead          PotEng    
+         0   1             -0.22601345     20.665242     -0.93374189     14.90875     
+     10000   1.0056834      0.11014413     19.143878     -1.2666719      14.497305    
+     20000   0.99702645    -0.10140142     19.284558     -1.268517       14.521522    
+     30000   0.99397118    -0.16027913     19.310725     -1.2074966      14.537488    
+     40000   0.9957288     -0.042106034    19.270803     -1.2088703      14.524285    
+Loop time of 503.53 on 1 procs for 40000 steps with 16836 atoms
+
+Performance: 34317.696 tau/day, 79.439 timesteps/s, 1.337 Matom-step/s
+99.2% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 234.96     | 234.96     | 234.96     |   0.0 | 46.66
+Bond    | 11.952     | 11.952     | 11.952     |   0.0 |  2.37
+Neigh   | 232.33     | 232.33     | 232.33     |   0.0 | 46.14
+Comm    | 6.818      | 6.818      | 6.818      |   0.0 |  1.35
+Output  | 0.014367   | 0.014367   | 0.014367   |   0.0 |  0.00
+Modify  | 12.729     | 12.729     | 12.729     |   0.0 |  2.53
+Other   |            | 4.723      |            |       |  0.94
+
+Nlocal:          16836 ave       16836 max       16836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           7415 ave        7415 max        7415 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         581115 ave      581115 max      581115 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 581115
+Ave neighs/atom = 34.516215
+Ave special neighs/atom = 1.7811832
+Neighbor list builds = 5786
+Dangerous builds = 0
+
+# ---- 2. freeze z < d (d = 0: nothing frozen) ----
+region          frz block INF INF INF INF INF ${d} units box
+region          frz block INF INF INF INF INF 4.0 units box
+group           frzr region frz
+4244 atoms in group frzr
+group           frz intersect poly frzr
+2708 atoms in group frz
+group           mob subtract poly frz
+12592 atoms in group mob
+set             group frz type 3
+Setting atom values ...
+  2708 settings made for type
+velocity        frz set 0 0 0
+neigh_modify    exclude type 2 3 exclude type 3 3
+compute         tm mob temp
+print           "PHASE24: ${out}: frozen $(count(frz)) beads (z < ${d}), mobile $(count(mob))"
+PHASE24: h20_s6_d4.0_T0.60: frozen 2708 beads (z < 4.0), mobile 12592
+compute         z2m  mob reduce ave v_z2
+compute         zmm  mob reduce ave v_zc
+variable        hm   equal sqrt(12*(c_z2m-c_zmm*c_zmm))
+variable        Tc   equal c_tm
+thermo_style    custom step temp pzz v_hm v_h v_Ead pe
+WARNING: New thermo_style command, previous thermo_modify settings will be lost (src/output.cpp:912)
+thermo_modify   temp tm flush yes
+WARNING: Temperature for thermo pressure is not for group all (src/thermo.cpp:569)
+unfix           1
+
+# ---- 3. cool mobile beads at q to T, then hold ----
+variable        ncool equal round((v_Thi-v_T)/(v_rate*v_dt))
+fix             1 mob nvt temp ${Thi} ${T} 0.5
+fix             1 mob nvt temp 1 ${T} 0.5
+fix             1 mob nvt temp 1 0.60 0.5
+run             ${ncool}
+run             80000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 14.17 | 14.17 | 14.17 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+     40000   0.99739818    -0.059748002    15.897931      19.270803      0              15.148639    
+     50000   0.94772388     0.032226835    15.605724      18.941657      0              15.036302    
+     60000   0.90720774     0.062899897    15.558795      18.838421      0              14.95934     
+     70000   0.8486608     -0.063987836    15.330298      18.588194      0              14.863536    
+     80000   0.8054102     -0.0044164407   14.924631      18.170159      0              14.732419    
+     90000   0.74639636     0.056600566    14.766076      17.986101      0              14.659292    
+    100000   0.70341235     0.0065470223   14.5984        17.799773      0              14.554654    
+    110000   0.64976848    -0.039055785    14.372836      17.550181      0              14.441393    
+    120000   0.60294206     0.060109834    14.173783      17.325575      0              14.353355    
+Loop time of 854.34 on 1 procs for 80000 steps with 16836 atoms
+
+Performance: 40452.256 tau/day, 93.639 timesteps/s, 1.577 Matom-step/s
+99.3% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 403.34     | 403.34     | 403.34     |   0.0 | 47.21
+Bond    | 22.838     | 22.838     | 22.838     |   0.0 |  2.67
+Neigh   | 384.82     | 384.82     | 384.82     |   0.0 | 45.04
+Comm    | 12.329     | 12.329     | 12.329     |   0.0 |  1.44
+Output  | 0.017837   | 0.017837   | 0.017837   |   0.0 |  0.00
+Modify  | 22.087     | 22.087     | 22.087     |   0.0 |  2.59
+Other   |            | 8.903      |            |       |  1.04
+
+Nlocal:          16836 ave       16836 max       16836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           7565 ave        7565 max        7565 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         546115 ave      546115 max      546115 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 546115
+Ave neighs/atom = 32.437337
+Ave special neighs/atom = 1.7811832
+Neighbor list builds = 10168
+Dangerous builds = 0
+fix             1 mob nvt temp ${T} ${T} 0.5
+fix             1 mob nvt temp 0.60 ${T} 0.5
+fix             1 mob nvt temp 0.60 0.60 0.5
+fix             th all ave/time 100 100 10000 v_Tc v_hm v_h v_Ead file data/thermo_${out}.dat
+fix             th all ave/time 100 100 10000 v_Tc v_hm v_h v_Ead file data/thermo_h20_s6_d4.0_T0.60.dat
+run             ${neq}
+run             40000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 14.67 | 14.67 | 14.67 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+    120000   0.60294206     0.060087103    14.173783      17.325575      0              14.353355    
+    130000   0.6082335      0.026539814    14.12758       17.292223      0              14.343514    
+    140000   0.59503829    -0.017037978    14.171028      17.319862      0              14.340584    
+    150000   0.59979314    -0.034919559    14.172504      17.333829      0              14.348184    
+    160000   0.59953247     0.095467623    14.164916      17.312354      0              14.33657     
+Loop time of 417.088 on 1 procs for 40000 steps with 16836 atoms
+
+Performance: 41430.148 tau/day, 95.903 timesteps/s, 1.615 Matom-step/s
+99.2% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 213.13     | 213.13     | 213.13     |   0.0 | 51.10
+Bond    | 11.644     | 11.644     | 11.644     |   0.0 |  2.79
+Neigh   | 170.08     | 170.08     | 170.08     |   0.0 | 40.78
+Comm    | 5.879      | 5.879      | 5.879      |   0.0 |  1.41
+Output  | 0.0097607  | 0.0097607  | 0.0097607  |   0.0 |  0.00
+Modify  | 11.981     | 11.981     | 11.981     |   0.0 |  2.87
+Other   |            | 4.367      |            |       |  1.05
+
+Nlocal:          16836 ave       16836 max       16836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           7533 ave        7533 max        7533 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         546801 ave      546801 max      546801 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 546801
+Ave neighs/atom = 32.478083
+Ave special neighs/atom = 1.7811832
+Neighbor list builds = 4400
+Dangerous builds = 0
+
+# ---- 4. production: nblk origins, log-spaced frames 0, 10 ... B steps ----
+unfix           th
+thermo          10000
+variable        ls equal logfreq3(10,${nfr},${B})
+variable        ls equal logfreq3(10,45,${B})
+variable        ls equal logfreq3(10,45,60000)
+variable        b loop ${nblk}
+variable        b loop 3
+label           blk
+reset_timestep  0
+dump            dd mob custom 1000000 data/dump_${out}_b${b}.gz id xu yu zu
+dump            dd mob custom 1000000 data/dump_h20_s6_d4.0_T0.60_b${b}.gz id xu yu zu
+dump            dd mob custom 1000000 data/dump_h20_s6_d4.0_T0.60_b1.gz id xu yu zu
+dump_modify     dd every v_ls first yes sort id format float %.4f
+run             ${B}
+run             60000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 14.67 | 14.67 | 14.67 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+         0   0.59953247     0.095204005    14.164916      17.312354      0              14.33657     
+     10000   0.60612305     0.1251079      14.154253      17.302183      0              14.330023    
+     20000   0.59908819     0.032630649    14.164386      17.320532      0              14.33764     
+     30000   0.60247177     0.028534184    14.155527      17.307003      0              14.346352    
+     40000   0.60006505     0.04373619     14.170332      17.324408      0              14.33542     
+     50000   0.59776674    -0.026572923    14.156279      17.301817      0              14.329523    
+     60000   0.60159349     0.098040848    14.147543      17.294038      0              14.324394    
+Loop time of 624.209 on 1 procs for 60000 steps with 16836 atoms
+
+Performance: 41524.528 tau/day, 96.122 timesteps/s, 1.618 Matom-step/s
+98.9% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 317.24     | 317.24     | 317.24     |   0.0 | 50.82
+Bond    | 17.41      | 17.41      | 17.41      |   0.0 |  2.79
+Neigh   | 255.52     | 255.52     | 255.52     |   0.0 | 40.94
+Comm    | 8.8807     | 8.8807     | 8.8807     |   0.0 |  1.42
+Output  | 1.8828     | 1.8828     | 1.8828     |   0.0 |  0.30
+Modify  | 16.652     | 16.652     | 16.652     |   0.0 |  2.67
+Other   |            | 6.622      |            |       |  1.06
+
+Nlocal:          16836 ave       16836 max       16836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           7524 ave        7524 max        7524 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         547594 ave      547594 max      547594 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 547594
+Ave neighs/atom = 32.525184
+Ave special neighs/atom = 1.7811832
+Neighbor list builds = 6598
+Dangerous builds = 0
+undump          dd
+next            b
+jump            SELF blk
+reset_timestep  0
+dump            dd mob custom 1000000 data/dump_${out}_b${b}.gz id xu yu zu
+dump            dd mob custom 1000000 data/dump_h20_s6_d4.0_T0.60_b${b}.gz id xu yu zu
+dump            dd mob custom 1000000 data/dump_h20_s6_d4.0_T0.60_b2.gz id xu yu zu
+dump_modify     dd every v_ls first yes sort id format float %.4f
+run             ${B}
+run             60000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 14.67 | 14.67 | 14.67 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+         0   0.60159349     0.098044636    14.147543      17.294038      0              14.324394    
+     10000   0.59962506     0.016127641    14.173262      17.313142      0              14.334631    
+     20000   0.60138307    -0.056372718    14.170694      17.322331      0              14.336763    
+     30000   0.59723228     0.063542411    14.130587      17.269195      0              14.32631     
+     40000   0.60079189     0.15945659     14.10236       17.251031      0              14.325573    
+     50000   0.59603982     0.0026868679   14.140385      17.283628      0              14.328627    
+     60000   0.59524358     0.13290833     14.131423      17.273116      0              14.326236    
+Loop time of 624.344 on 1 procs for 60000 steps with 16836 atoms
+
+Performance: 41515.559 tau/day, 96.101 timesteps/s, 1.618 Matom-step/s
+99.0% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 317.38     | 317.38     | 317.38     |   0.0 | 50.83
+Bond    | 17.369     | 17.369     | 17.369     |   0.0 |  2.78
+Neigh   | 255.34     | 255.34     | 255.34     |   0.0 | 40.90
+Comm    | 8.9313     | 8.9313     | 8.9313     |   0.0 |  1.43
+Output  | 1.8628     | 1.8628     | 1.8628     |   0.0 |  0.30
+Modify  | 16.782     | 16.782     | 16.782     |   0.0 |  2.69
+Other   |            | 6.675      |            |       |  1.07
+
+Nlocal:          16836 ave       16836 max       16836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           7495 ave        7495 max        7495 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         548290 ave      548290 max      548290 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 548290
+Ave neighs/atom = 32.566524
+Ave special neighs/atom = 1.7811832
+Neighbor list builds = 6602
+Dangerous builds = 0
+undump          dd
+next            b
+jump            SELF blk
+reset_timestep  0
+dump            dd mob custom 1000000 data/dump_${out}_b${b}.gz id xu yu zu
+dump            dd mob custom 1000000 data/dump_h20_s6_d4.0_T0.60_b${b}.gz id xu yu zu
+dump            dd mob custom 1000000 data/dump_h20_s6_d4.0_T0.60_b3.gz id xu yu zu
+dump_modify     dd every v_ls first yes sort id format float %.4f
+run             ${B}
+run             60000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 14.67 | 14.67 | 14.67 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+         0   0.59524358     0.13289781     14.131423      17.273116      0              14.326236    
+     10000   0.59634595     0.18661296     14.116364      17.265292      0              14.324287    
+     20000   0.59586847     0.10317499     14.156034      17.296803      0              14.341947    
+     30000   0.60161187     0.060083579    14.104697      17.250231      0              14.318961    
+     40000   0.58884768     0.078943765    14.139567      17.288677      0              14.334348    
+     50000   0.60450442     0.079505881    14.155273      17.298988      0              14.336095    
+     60000   0.59416378    -0.0466032      14.159534      17.313122      0              14.340872    
+Loop time of 623.486 on 1 procs for 60000 steps with 16836 atoms
+
+Performance: 41572.682 tau/day, 96.233 timesteps/s, 1.620 Matom-step/s
+99.1% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 317.41     | 317.41     | 317.41     |   0.0 | 50.91
+Bond    | 17.363     | 17.363     | 17.363     |   0.0 |  2.78
+Neigh   | 254.65     | 254.65     | 254.65     |   0.0 | 40.84
+Comm    | 8.9003     | 8.9003     | 8.9003     |   0.0 |  1.43
+Output  | 1.8651     | 1.8651     | 1.8651     |   0.0 |  0.30
+Modify  | 16.699     | 16.699     | 16.699     |   0.0 |  2.68
+Other   |            | 6.594      |            |       |  1.06
+
+Nlocal:          16836 ave       16836 max       16836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           7564 ave        7564 max        7564 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         546825 ave      546825 max      546825 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 546825
+Ave neighs/atom = 32.479508
+Ave special neighs/atom = 1.7811832
+Neighbor list builds = 6589
+Dangerous builds = 0
+undump          dd
+next            b
+jump            SELF blk
+write_data      data/final_${out}.data
+write_data      data/final_h20_s6_d4.0_T0.60.data
+System init for write_data ...
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+WARNING: Not all mixed pair coeffs generated from mixing. Use write_data with 'pair ij' option to store all pair coeffs. (src/write_data.cpp:375)
+Total wall time: 1:00:47

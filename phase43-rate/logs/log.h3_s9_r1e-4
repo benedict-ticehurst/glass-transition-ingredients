@@ -1,0 +1,354 @@
+LAMMPS (22 Jul 2025 - Update 6)
+OMP_NUM_THREADS environment is not set. Defaulting to 1 thread.
+  using 1 OpenMP thread(s) per MPI task
+package omp 1
+using multi-threaded neighbor list subroutines
+# Phase 43 copy of ../speedup/in.rough_cool (unchanged). Run with -var dt 0.01 -var skin 0.5 -var nev 50.
+# Speed-up copy of ../phase41-confirm/in.rough_cool (Phase 28 energy cooling), with three knobs:
+#   skin (neighbour skin, default 0.3), nev (sampling interval in steps, default 10), dt (timestep, default 0.005).
+#   Defaults reproduce the original exactly. Relax time (500 tau) and cooling rate are held fixed in tau when dt changes.
+#   Output columns unchanged: step T h A V E_ad/area pe Epp Eps (time averaged over 0.01 in T).
+# Usage: lmp -in in.rough_cool -var tag X -var src F -var eps 1.3 -var rate 1e-3 -var seed 11111 [-var skin 0.4 -var nev 50 -var dt 0.01]
+variable        tag   index h6_s10
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        skin  index 0.3
+variable        nev   index 10
+variable        dt    index 0.005
+variable        src   index data/equil_${tag}.data
+variable        src   index data/equil_h3_s9.data
+variable        Thi   index 1.0
+variable        Tlo   index 0.2
+variable        trel  index 500
+variable        lay   index 1
+variable        out   string ${tag}_e${eps}_r${rate}
+variable        out   string h3_s9_e${eps}_r${rate}
+variable        out   string h3_s9_e1.3_r${rate}
+variable        out   string h3_s9_e1.3_r1e-4
+include         in.rough_setup
+# Speed-up copy of ../phase41-confirm/in.rough_setup: neighbour skin ${skin} and timestep ${dt} are variables (defaults 0.3, 0.005 = unchanged).
+#
+# Substrate: 3 frozen FCC (100) layers of LJ atoms (type 2), lattice constant a = 1.875
+#   -> square surface net, nearest neighbour a/sqrt2 = 1.33 sigma, 16 x 16 cells = 30 x 30 box.
+#   Beads sit in the 4-fold hollows, so the surface resists sliding (unlike the smooth 9-3 wall).
+#   Layers at z = 0, -0.94, -1.88 (top layer where the Phase 3 WCA wall was).
+#   Polymer-substrate: LJ(eps, sigma = 1, rc = 2.5). eps is set by calibrate.sh so the adsorption
+#   energy per area matches the smooth walls of Phase 6.
+# Groups: poly (type 1, integrated), sub (type 2, frozen, no forces between substrate atoms).
+
+units           lj
+atom_style      bond
+boundary        p p f
+pair_style      lj/cut 2.5
+pair_modify     shift yes
+bond_style      fene
+special_bonds   fene
+read_data       ${src} extra/atom/types 1
+read_data       ../phase40-thin3/data/equil_h3_s9.data extra/atom/types 1
+Reading data file ...
+  orthogonal box = (0 0 0) to (30 30 5)
+  1 by 1 by 1 MPI processor grid
+  reading atoms ...
+  2300 atoms
+  reading velocities ...
+  2300 velocities
+  scanning bonds ...
+  1 = max bonds/atom
+  orthogonal box = (0 0 0) to (30 30 5)
+  1 by 1 by 1 MPI processor grid
+  reading bonds ...
+  2254 bonds
+Finding 1-2 1-3 1-4 neighbors ...
+  special bond factors lj:    0        1        1       
+  special bond factors coul:  0        1        1       
+     2 = max # of 1-2 neighbors
+     2 = max # of special neighbors
+  special bonds CPU = 0.000 seconds
+  read_data CPU = 0.021 seconds
+mass            2 1.0
+pair_coeff      1 1 1.0 1.0 2.5
+pair_coeff      1 2 ${eps} 1.0 2.5
+pair_coeff      1 2 1.3 1.0 2.5
+pair_coeff      2 2 0.0 1.0 2.5
+bond_coeff      1 30.0 1.5 1.0 1.0
+
+variable        zh equal zhi
+change_box      all z final -2.5 ${zh}
+change_box      all z final -2.5 5
+Changing box ...
+  orthogonal box = (0 0 -2.5) to (30 30 5)
+lattice         fcc 0.606815 origin 0 0 0        # reduced density 4/a^3 with a = 1.875
+Lattice spacing in x,y,z = 1.8749998 1.8749998 1.8749998
+region          slab block INF INF INF INF -2.0 0.1 units box
+create_atoms    2 region slab
+Created 1536 atoms
+  using lattice units in orthogonal box = (0 0 -2.5) to (30 30 5)
+  create_atoms CPU = 0.001 seconds
+change_box      all boundary p p fs              # top shrink-wraps with the free surface
+Changing box ...
+
+group           poly type 1
+2300 atoms in group poly
+group           sub  type 2
+1536 atoms in group sub
+neighbor        ${skin} bin
+neighbor        0.5 bin
+neigh_modify    every 1 delay 0 check yes exclude type 2 2
+comm_modify     cutoff 3.0
+timestep        ${dt}
+timestep        0.01
+velocity        sub set 0 0 0
+compute         tp poly temp
+compute         eps poly group/group sub pair yes   # polymer-substrate energy (total)
+
+# film thickness from polymer beads only (same estimator as Phases 3/6)
+variable        z2   atom z*z
+compute         z2   poly reduce ave v_z2
+variable        zc   atom z
+compute         zm   poly reduce ave v_zc
+variable        h    equal sqrt(12*(c_z2-c_zm*c_zm))
+variable        A    equal lx*ly
+variable        V    equal v_A*v_h
+variable        Tc   equal c_tp
+variable        Ead  equal c_eps/v_A                # adsorption energy per area
+thermo_style    custom step temp pzz v_h v_Ead pe
+thermo_modify   temp tp flush yes
+WARNING: Temperature for thermo pressure is not for group all (src/thermo.cpp:569)
+thermo          10000
+
+velocity        poly create ${Thi} ${seed} dist gaussian
+velocity        poly create 1.0 ${seed} dist gaussian
+velocity        poly create 1.0 99999 dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+fix             1 poly nvt temp 1.0 ${Thi} 0.5
+fix             1 poly nvt temp 1.0 1.0 0.5
+run             $(round(v_trel/v_dt))
+run             50000
+Generated 0 of 1 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 3
+  ghost atom cutoff = 3
+  binsize = 1.5, bins = 20 20 5
+  2 neighbor lists, perpetual/occasional/extra = 1 1 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 4.308 | 4.308 | 4.308 Mbytes
+   Step          Temp           Pzz            v_h           v_Ead          PotEng    
+         0   1             -0.81751269     3.4049622     -1.1520916      10.311092    
+     10000   1.0055574     -0.13131548     3.1667436     -2.8475617      9.5736259    
+     20000   0.97276895    -0.18142017     3.3322018     -2.855789       9.6030848    
+     30000   1.0190609     -0.28973719     3.2403492     -2.806418       9.6192126    
+     40000   1.0021085     -0.035399679    3.2111677     -2.7982925      9.6152931    
+     50000   1.0281924      0.074646938    3.2128739     -2.7683516      9.6036577    
+Loop time of 100.528 on 1 procs for 50000 steps with 3836 atoms
+
+Performance: 429731.675 tau/day, 497.375 timesteps/s, 1.908 Matom-step/s
+99.4% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 46.826     | 46.826     | 46.826     |   0.0 | 46.58
+Bond    | 1.4121     | 1.4121     | 1.4121     |   0.0 |  1.40
+Neigh   | 47.854     | 47.854     | 47.854     |   0.0 | 47.60
+Comm    | 1.0783     | 1.0783     | 1.0783     |   0.0 |  1.07
+Output  | 0.004545   | 0.004545   | 0.004545   |   0.0 |  0.00
+Modify  | 2.5142     | 2.5142     | 2.5142     |   0.0 |  2.50
+Other   |            | 0.8382     |            |       |  0.83
+
+Nlocal:           3836 ave        3836 max        3836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           1715 ave        1715 max        1715 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:          95911 ave       95911 max       95911 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 95911
+Ave neighs/atom = 25.002868
+Ave special neighs/atom = 1.1751825
+Neighbor list builds = 7422
+Dangerous builds = 0
+
+variable        nrep  equal round(0.01/(v_rate*v_dt*v_nev))
+variable        nfreq equal v_nev*v_nrep
+variable        nwin  equal round((v_Thi-v_Tlo)/0.01)
+variable        nramp equal v_nwin*v_nfreq
+compute         pea   poly pe/atom
+compute         pem   poly reduce ave c_pea
+variable        pe    equal c_pem
+compute         pp    poly group/group poly pair yes
+variable        Epp   equal c_pp/count(poly)
+variable        Eps   equal c_eps/count(poly)
+fix             avg all ave/time ${nev} ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead v_pe v_Epp v_Eps file data/cool_${out}.dat
+fix             avg all ave/time 50 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead v_pe v_Epp v_Eps file data/cool_${out}.dat
+fix             avg all ave/time 50 200 ${nfreq} v_Tc v_h v_A v_V v_Ead v_pe v_Epp v_Eps file data/cool_${out}.dat
+fix             avg all ave/time 50 200 10000 v_Tc v_h v_A v_V v_Ead v_pe v_Epp v_Eps file data/cool_${out}.dat
+fix             avg all ave/time 50 200 10000 v_Tc v_h v_A v_V v_Ead v_pe v_Epp v_Eps file data/cool_h3_s9_e1.3_r1e-4.dat
+if "${lay} == 1" then   "variable        cidr  atom floor(z-(0.0))+1"   "variable        cid   atom (v_cidr<1)+60*(v_cidr>60)+v_cidr*(v_cidr>=1)*(v_cidr<=60)"   "compute         cc    poly chunk/atom v_cid nchunk once limit 60 max"   "fix             lay   poly ave/chunk ${nev} ${nrep} ${nfreq} cc density/number c_pea ave one file data/lay_${out}.dat"
+variable        cidr  atom floor(z-(0.0))+1
+variable        cid   atom (v_cidr<1)+60*(v_cidr>60)+v_cidr*(v_cidr>=1)*(v_cidr<=60)
+compute         cc    poly chunk/atom v_cid nchunk once limit 60 max
+fix             lay   poly ave/chunk ${nev} ${nrep} ${nfreq} cc density/number c_pea ave one file data/lay_${out}.dat
+fix             lay   poly ave/chunk 50 ${nrep} ${nfreq} cc density/number c_pea ave one file data/lay_${out}.dat
+fix             lay   poly ave/chunk 50 200 ${nfreq} cc density/number c_pea ave one file data/lay_${out}.dat
+fix             lay   poly ave/chunk 50 200 10000 cc density/number c_pea ave one file data/lay_${out}.dat
+fix             lay   poly ave/chunk 50 200 10000 cc density/number c_pea ave one file data/lay_h3_s9_e1.3_r1e-4.dat
+fix             1 poly nvt temp ${Thi} ${Tlo} 0.5
+fix             1 poly nvt temp 1.0 ${Tlo} 0.5
+fix             1 poly nvt temp 1.0 0.2 0.5
+run             ${nramp}
+run             800000
+Generated 0 of 1 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 3
+  ghost atom cutoff = 3
+  binsize = 1.5, bins = 20 20 6
+  3 neighbor lists, perpetual/occasional/extra = 1 2 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 5.061 | 5.061 | 5.061 Mbytes
+   Step          Temp           Pzz            v_h           v_Ead          PotEng    
+     50000   1.0281924      0.074751407    3.2128739     -2.7683516      9.6036577    
+     60000   0.97733756     0.024872002    3.2782229     -2.8175681      9.6215168    
+     70000   0.98878953     0.0179406      3.2679263     -2.8631725      9.566065     
+     80000   0.96129127     0.037588811    3.1705811     -2.9460662      9.5575359    
+     90000   0.9297921     -0.1618741      3.1830316     -2.7513992      9.5778006    
+    100000   0.92792535    -0.15257432     3.177536      -2.8470461      9.5503594    
+    110000   0.91420909    -0.25256808     3.1145233     -2.8875037      9.5237207    
+    120000   0.92095098    -0.19314653     3.1092715     -2.9100971      9.5255392    
+    130000   0.91064364    -0.12244628     3.1464436     -2.9685808      9.4828028    
+    140000   0.90970469     0.10240188     3.2080772     -2.979367       9.4827783    
+    150000   0.87950982    -0.10423815     3.103999      -3.0135579      9.4575663    
+    160000   0.91141403    -0.18819146     3.0926451     -2.9997081      9.4371212    
+    170000   0.85374354    -0.14221687     3.1392653     -3.04951        9.4421699    
+    180000   0.86211891    -0.31407836     3.0223497     -3.0225059      9.4093056    
+    190000   0.84655143     0.054133825    3.0310366     -3.1766368      9.3678779    
+    200000   0.85293088    -0.28416458     3.0244354     -3.1333361      9.3798558    
+    210000   0.84022733    -0.0092939841   2.998799      -3.1337935      9.3498326    
+    220000   0.83372804     0.0061132356   2.9406071     -3.1978307      9.344741     
+    230000   0.81179111    -0.24002567     2.9533062     -3.2653116      9.3061827    
+    240000   0.83664825     0.016488031    2.976999      -3.2455417      9.3153282    
+    250000   0.82359427    -0.06462955     2.9411664     -3.340071       9.2549179    
+    260000   0.78966581    -0.1633979      2.9616035     -3.3271741      9.2722389    
+    270000   0.78372743    -0.27489318     2.9706232     -3.3188333      9.2385505    
+    280000   0.7748322     -0.12036237     2.9556168     -3.2952007      9.2369308    
+    290000   0.75756787    -0.18366533     2.9396586     -3.4244704      9.1968807    
+    300000   0.743674      -0.2162328      2.9199993     -3.4687084      9.1623429    
+    310000   0.73462088    -0.53361402     2.9271356     -3.5275429      9.1301652    
+    320000   0.71224134    -0.1197897      2.8853657     -3.5287037      9.1143879    
+    330000   0.72014223    -0.24715225     2.8406587     -3.5846666      9.0787257    
+    340000   0.69510804    -0.26137183     2.8984438     -3.5959438      9.0832941    
+    350000   0.69999082    -0.36362908     2.8301184     -3.6720222      9.0401671    
+    360000   0.69954914    -0.033551184    2.8746478     -3.6772905      9.0445078    
+    370000   0.69280302    -0.048503081    2.8310709     -3.6854317      9.015507     
+    380000   0.67734715    -0.23165807     2.845007      -3.720132       8.998454     
+    390000   0.65921076    -0.13560148     2.8383108     -3.7694549      8.9671495    
+    400000   0.64466781    -0.17052441     2.822786      -3.7308462      8.9861828    
+    410000   0.64164186    -0.15183879     2.8351648     -3.8402436      8.926577     
+    420000   0.6384364     -0.024101528    2.7924338     -3.879093       8.9141531    
+    430000   0.61040441    -0.0093684833   2.7570605     -3.8708604      8.8818797    
+    440000   0.61473659    -0.34515892     2.8062247     -3.9121447      8.8865587    
+    450000   0.5925838     -0.21725079     2.7393645     -3.952525       8.8254463    
+    460000   0.59673129    -0.28789225     2.7095033     -3.9860383      8.8187825    
+    470000   0.58077417    -0.23149485     2.7000631     -4.0039616      8.7757916    
+    480000   0.57873398    -0.28145241     2.702327      -4.0484019      8.7749348    
+    490000   0.55826615    -0.041292487    2.7275601     -4.0468456      8.7729997    
+    500000   0.54375308    -0.12103632     2.7076093     -4.0338976      8.767113     
+    510000   0.53895037    -0.15269631     2.6826249     -4.0694226      8.7457628    
+    520000   0.51336546    -0.41014943     2.679316      -4.0556124      8.7388714    
+    530000   0.52714631     0.10214287     2.6728771     -4.1028008      8.7170075    
+    540000   0.4996955     -0.32067663     2.658468      -4.1536172      8.6838863    
+    550000   0.50611601    -0.12203103     2.6503067     -4.1654271      8.6659499    
+    560000   0.47958004    -0.21958828     2.6434914     -4.1722684      8.6660388    
+    570000   0.47360915    -0.064045609    2.6163168     -4.1688221      8.6329309    
+    580000   0.46731295    -0.3353415      2.6026826     -4.1832015      8.623901     
+    590000   0.46198246    -0.14509525     2.6087853     -4.2030534      8.607152     
+    600000   0.45825576    -0.27885772     2.5902426     -4.2368285      8.5982792    
+    610000   0.44542652    -0.1901527      2.602453      -4.2359131      8.5784748    
+    620000   0.43200706    -0.21730098     2.5698494     -4.2659132      8.535842     
+    630000   0.41931931    -0.093552285    2.5651374     -4.2694221      8.5383957    
+    640000   0.4119312     -0.14041083     2.570514      -4.3161274      8.5252084    
+    650000   0.39450054    -0.1417519      2.5728295     -4.2986121      8.52525      
+    660000   0.39174542    -0.21806883     2.553061      -4.3159462      8.5033428    
+    670000   0.39558613    -0.073299196    2.5446655     -4.3177255      8.5052975    
+    680000   0.35569722    -0.16220713     2.5514045     -4.3122082      8.4884751    
+    690000   0.35702064    -0.15810339     2.5397373     -4.3457056      8.4660029    
+    700000   0.35805667    -0.19755823     2.5356694     -4.3527499      8.4493041    
+    710000   0.33959163    -0.12840941     2.5405774     -4.3463813      8.4510261    
+    720000   0.33649301    -0.101055       2.5259738     -4.3596113      8.435206     
+    730000   0.3178185     -0.29320388     2.5258961     -4.3962591      8.4191498    
+    740000   0.3123533     -0.1916173      2.5224712     -4.3836442      8.4131774    
+    750000   0.30445775    -0.075570729    2.5153279     -4.3916063      8.406926     
+    760000   0.28591253    -0.34550693     2.5256471     -4.40515        8.3982702    
+    770000   0.27756032    -0.26854739     2.5153335     -4.3978141      8.3851676    
+    780000   0.26296471    -0.10035753     2.5030568     -4.4223041      8.3764891    
+    790000   0.25898924    -0.064279972    2.5023698     -4.4240656      8.364538     
+    800000   0.25498208    -0.082829413    2.4998781     -4.4359221      8.3513238    
+    810000   0.24581059    -0.15242197     2.5014436     -4.4446418      8.3399225    
+    820000   0.22707412    -0.29070525     2.5010877     -4.4415103      8.3277377    
+    830000   0.22252689    -0.17382163     2.4970815     -4.4497302      8.3198784    
+    840000   0.21039845    -0.26026259     2.4970398     -4.4549898      8.3187425    
+    850000   0.19556028    -0.19703526     2.4920614     -4.4741024      8.299014     
+Loop time of 1553.22 on 1 procs for 800000 steps with 3836 atoms
+
+Performance: 445012.044 tau/day, 515.060 timesteps/s, 1.976 Matom-step/s
+99.5% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 841.8      | 841.8      | 841.8      |   0.0 | 54.20
+Bond    | 24.489     | 24.489     | 24.489     |   0.0 |  1.58
+Neigh   | 572.96     | 572.96     | 572.96     |   0.0 | 36.89
+Comm    | 16.554     | 16.554     | 16.554     |   0.0 |  1.07
+Output  | 0.077042   | 0.077042   | 0.077042   |   0.0 |  0.00
+Modify  | 83.767     | 83.767     | 83.767     |   0.0 |  5.39
+Other   |            | 13.56      |            |       |  0.87
+
+Nlocal:           3836 ave        3836 max        3836 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           1846 ave        1846 max        1846 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         112668 ave      112668 max      112668 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 112668
+Ave neighs/atom = 29.37122
+Ave special neighs/atom = 1.1751825
+Neighbor list builds = 86461
+Dangerous builds = 0
+write_data      data/glass_${out}.data
+write_data      data/glass_h3_s9_e1.3_r1e-4.data
+System init for write_data ...
+Generated 0 of 1 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+WARNING: Not all mixed pair coeffs generated from mixing. Use write_data with 'pair ij' option to store all pair coeffs. (src/write_data.cpp:375)
+Total wall time: 0:27:33

@@ -1,0 +1,1368 @@
+LAMMPS (22 Jul 2025 - Update 6)
+OMP_NUM_THREADS environment is not set. Defaulting to 1 thread.
+  using 1 OpenMP thread(s) per MPI task
+package omp 1
+using multi-threaded neighbor list subroutines
+# Phase 25: ADD, DON'T CONVERT. A film whose MOBILE part has exactly the mass of a Phase 21 h = 6 film (4600 beads)
+# sits on a frozen layer of its own polymer: after the T = 1 relax, the lowest nfrz polymer beads (by z) are frozen
+# (type 3, never integrated, LJ with the polymer). The frozen height d is found by bisection so that exactly nfrz
+# beads lie below it. Then the mobile beads are cooled at q to 0.2 as in Phase 23 (DWF profile kept).
+# Usage: lmp -in in.under_cool -var tag h9.5_s1 -var nfrz 2650 -var seed 11111
+# Files: data/cool_${out}.dat (step T_mob h_mob h_all A E_ad), data/prof_${out}.dat, data/glass_${out}.data
+variable        tag   index h9.5_s1
+variable        nfrz  index 2650
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        src   index data/equil_${tag}.data
+variable        src   index data/equil_smoke.data
+variable        nrel  index 100000
+variable        Thi   equal 1.0
+variable        Tlo   equal 0.2
+variable        dt    equal 0.005
+variable        out   index ${tag}_under
+variable        out   index smoke_under
+include         in.rough_setup
+# Phase 25 copy of ../phase23-frozen/in.rough_setup (type 3 = frozen polymer beads).
+# Shared setup: Phase 3 equilibrated film on a ROUGH substrate (include from the other inputs).
+# Needs: ${src} (film data file), ${eps} (polymer-substrate LJ epsilon).
+#
+# Substrate: 3 frozen FCC (100) layers of LJ atoms (type 2), lattice constant a = 1.875
+#   -> square surface net, nearest neighbour a/sqrt2 = 1.33 sigma, 16 x 16 cells = 30 x 30 box.
+#   Beads sit in the 4-fold hollows, so the surface resists sliding (unlike the smooth 9-3 wall).
+#   Layers at z = 0, -0.94, -1.88 (top layer where the Phase 3 WCA wall was).
+#   Polymer-substrate: LJ(eps, sigma = 1, rc = 2.5). eps is set by calibrate.sh so the adsorption
+#   energy per area matches the smooth walls of Phase 6.
+# Groups: poly (type 1, integrated), sub (type 2, frozen, no forces between substrate atoms).
+
+units           lj
+atom_style      bond
+boundary        p p f
+pair_style      lj/cut 2.5
+pair_modify     shift yes
+bond_style      fene
+special_bonds   fene
+read_data       ${src} extra/atom/types 2
+read_data       ../phase3-films/data/equil_h10_s1.data extra/atom/types 2
+Reading data file ...
+  orthogonal box = (0 0 0) to (30 30 12)
+  1 by 1 by 1 MPI processor grid
+  reading atoms ...
+  7650 atoms
+  reading velocities ...
+  7650 velocities
+  scanning bonds ...
+  1 = max bonds/atom
+  orthogonal box = (0 0 0) to (30 30 12)
+  1 by 1 by 1 MPI processor grid
+  reading bonds ...
+  7497 bonds
+Finding 1-2 1-3 1-4 neighbors ...
+  special bond factors lj:    0        1        1       
+  special bond factors coul:  0        1        1       
+     2 = max # of 1-2 neighbors
+     2 = max # of special neighbors
+  special bonds CPU = 0.001 seconds
+  read_data CPU = 0.039 seconds
+mass            2 1.0
+pair_coeff      1 1 1.0 1.0 2.5
+pair_coeff      1 2 ${eps} 1.0 2.5
+pair_coeff      1 2 0.78 1.0 2.5
+pair_coeff      2 2 0.0 1.0 2.5
+pair_coeff      1 3 1.0 1.0 2.5
+pair_coeff      2*3 3 0.0 1.0 2.5
+mass            3 1.0
+bond_coeff      1 30.0 1.5 1.0 1.0
+
+variable        zh equal zhi
+change_box      all z final -2.5 ${zh}
+change_box      all z final -2.5 12
+Changing box ...
+  orthogonal box = (0 0 -2.5) to (30 30 12)
+lattice         fcc 0.606815 origin 0 0 0        # reduced density 4/a^3 with a = 1.875
+Lattice spacing in x,y,z = 1.8749998 1.8749998 1.8749998
+region          slab block INF INF INF INF -2.0 0.1 units box
+create_atoms    2 region slab
+Created 1536 atoms
+  using lattice units in orthogonal box = (0 0 -2.5) to (30 30 12)
+  create_atoms CPU = 0.000 seconds
+change_box      all boundary p p fs              # top shrink-wraps with the free surface
+Changing box ...
+
+group           poly type 1
+7650 atoms in group poly
+group           sub  type 2
+1536 atoms in group sub
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes exclude type 2 2
+comm_modify     cutoff 3.0
+timestep        0.005
+velocity        sub set 0 0 0
+compute         tp poly temp
+compute         eps poly group/group sub pair yes   # polymer-substrate energy (total)
+
+# film thickness from polymer beads only (same estimator as Phases 3/6)
+variable        z2   atom z*z
+compute         z2   poly reduce ave v_z2
+variable        zc   atom z
+compute         zm   poly reduce ave v_zc
+variable        h    equal sqrt(12*(c_z2-c_zm*c_zm))
+variable        A    equal lx*ly
+variable        V    equal v_A*v_h
+variable        Tc   equal c_tp
+variable        Ead  equal c_eps/v_A                # adsorption energy per area
+thermo_style    custom step temp pzz v_h v_Ead pe
+thermo_modify   temp tp flush yes
+WARNING: Temperature for thermo pressure is not for group all (src/thermo.cpp:569)
+thermo          10000
+
+# ---- 1. relax at T = 1 (fixed area, substrate on), as Phase 21 ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+velocity        poly create 1 ${seed} dist gaussian
+velocity        poly create 1 11111 dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+fix             1 poly nvt temp 1 ${Thi} 0.5
+fix             1 poly nvt temp 1 1 0.5
+run             ${nrel}
+run             2000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 10
+  2 neighbor lists, perpetual/occasional/extra = 1 1 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 5.358 | 5.358 | 5.358 Mbytes
+   Step          Temp           Pzz            v_h           v_Ead          PotEng    
+         0   1             -0.63156034     10.571392     -0.84567238     13.823291    
+      2000   1.0028948      0.027922884    9.7850575     -1.2206166      13.448477    
+Loop time of 6.90911 on 1 procs for 2000 steps with 9186 atoms
+
+Performance: 125052.307 tau/day, 289.473 timesteps/s, 2.659 Matom-step/s
+99.8% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 3.5762     | 3.5762     | 3.5762     |   0.0 | 51.76
+Bond    | 0.095767   | 0.095767   | 0.095767   |   0.0 |  1.39
+Neigh   | 3.004      | 3.004      | 3.004      |   0.0 | 43.48
+Comm    | 0.060492   | 0.060492   | 0.060492   |   0.0 |  0.88
+Output  | 0.00075097 | 0.00075097 | 0.00075097 |   0.0 |  0.01
+Modify  | 0.13399    | 0.13399    | 0.13399    |   0.0 |  1.94
+Other   |            | 0.03787    |            |       |  0.55
+
+Nlocal:           9186 ave        9186 max        9186 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           4170 ave        4170 max        4170 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         280318 ave      280318 max      280318 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 280318
+Ave neighs/atom = 30.515785
+Ave special neighs/atom = 1.6322665
+Neighbor list builds = 281
+Dangerous builds = 0
+
+# ---- 2. find d with exactly nfrz polymer beads below it (bisection), freeze z < d ----
+variable        a  equal 0.0
+variable        b  equal 10.0
+variable        it loop 50
+label           bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 5.000000000000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 5 units box
+group           gb region rb
+4985 atoms in group gb
+group           gp intersect poly gb
+3449 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 5
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 2.500000000000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 2.5 units box
+group           gb region rb
+3024 atoms in group gb
+group           gp intersect poly gb
+1488 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 2.5
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 3.750000000000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 3.75 units box
+group           gb region rb
+3998 atoms in group gb
+group           gp intersect poly gb
+2462 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 3.75
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.375000000000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.375 units box
+group           gb region rb
+4477 atoms in group gb
+group           gp intersect poly gb
+2941 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.375
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.687500000000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.6875 units box
+group           gb region rb
+4734 atoms in group gb
+group           gp intersect poly gb
+3198 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.6875
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.531250000000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.53125 units box
+group           gb region rb
+4601 atoms in group gb
+group           gp intersect poly gb
+3065 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.53125
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.453125000000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.453125 units box
+group           gb region rb
+4536 atoms in group gb
+group           gp intersect poly gb
+3000 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.453125
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.492187500000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.4921875 units box
+group           gb region rb
+4577 atoms in group gb
+group           gp intersect poly gb
+3041 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.4921875
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.511718750000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.51171875 units box
+group           gb region rb
+4591 atoms in group gb
+group           gp intersect poly gb
+3055 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.51171875
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.501953125000
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.501953125 units box
+group           gb region rb
+4584 atoms in group gb
+group           gp intersect poly gb
+3048 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.501953125
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.506835937500
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.5068359375 units box
+group           gb region rb
+4590 atoms in group gb
+group           gp intersect poly gb
+3054 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.5068359375
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504394531250
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.50439453125 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.50439453125
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.503173828125
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.503173828125 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.503173828125
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.503784179688
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.503784179688 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.503784179688
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504089355469
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504089355469 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504089355469
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504241943359
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504241943359 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504241943359
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504165649414
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504165649414 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504165649414
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504203796387
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504203796387 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504203796387
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222869873
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222869873 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222869873
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504213333130
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.50421333313 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.50421333313
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504218101502
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504218101502 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504218101502
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504220485688
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504220485688 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504220485688
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504221677780
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.50422167778 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.50422167778
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222273826
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222273826 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222273826
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222571849
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222571849 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222571849
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222422837
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222422837 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222422837
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222497343
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222497343 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222497343
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222460090
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.50422246009 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.50422246009
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222441463
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222441463 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222441463
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222432150
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.50422243215 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.50422243215
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222427493
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222427493 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222427493
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222425165
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222425165 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222425165
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426329
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426329 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222426329
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426911
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426911 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426911
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426620
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.50422242662 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.50422242662
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426765
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426765 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426765
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426657
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426657 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222426657
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426675
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426675 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222426675
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426684
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426684 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222426684
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426689
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426689 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222426689
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426691
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426691 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222426691
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426692
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426692 units box
+group           gb region rb
+4586 atoms in group gb
+group           gp intersect poly gb
+3050 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable a delete
+variable a equal ${mm}
+variable a equal 4.504222426692
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+variable        mm equal 4.504222426693
+region          rb block INF INF INF INF INF ${mm} units box
+region          rb block INF INF INF INF INF 4.504222426693 units box
+group           gb region rb
+4587 atoms in group gb
+group           gp intersect poly gb
+3051 atoms in group gp
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+variable b delete
+variable b equal ${mm}
+variable b equal 4.504222426693
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        d equal $(v_a:%.12f)
+variable        d equal 4.504222426692
+region          frz block INF INF INF INF INF ${d} units box
+region          frz block INF INF INF INF INF 4.504222426692 units box
+group           frzr region frz
+4586 atoms in group frzr
+group           frz intersect poly frzr
+3050 atoms in group frz
+group           mob subtract poly frz
+4600 atoms in group mob
+set             group frz type 3
+Setting atom values ...
+  3050 settings made for type
+velocity        frz set 0 0 0
+neigh_modify    exclude type 2 3 exclude type 3 3
+compute         tm mob temp
+variable        nf equal count(frz)
+print           "PHASE25: ${out}: frozen $(v_nf) beads (z < $(v_d:%.3f)), mobile $(count(mob))"
+PHASE25: smoke_under: frozen 3050 beads (z < 4.504), mobile 4600
+compute         z2m  mob reduce ave v_z2
+compute         zmm  mob reduce ave v_zc
+variable        hm   equal sqrt(12*(c_z2m-c_zmm*c_zmm))
+variable        Tc   equal c_tm
+thermo_style    custom step temp pzz v_hm v_h v_Ead pe
+WARNING: New thermo_style command, previous thermo_modify settings will be lost (src/output.cpp:912)
+thermo_modify   temp tm flush yes
+WARNING: Temperature for thermo pressure is not for group all (src/thermo.cpp:569)
+unfix           1
+fix             1 mob nvt temp ${Thi} ${Thi} 0.5
+fix             1 mob nvt temp 1 ${Thi} 0.5
+fix             1 mob nvt temp 1 1 0.5
+run             2000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 6.762 | 6.762 | 6.762 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+      2000   0.99292927     0.016592716    5.9539453      9.7850575      0              14.735095    
+      4000   0.99627438    -0.1134031      5.9563233      9.7315261      0              14.705229    
+Loop time of 4.96021 on 1 procs for 2000 steps with 9186 atoms
+
+Performance: 174186.159 tau/day, 403.209 timesteps/s, 3.704 Matom-step/s
+99.9% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 2.2588     | 2.2588     | 2.2588     |   0.0 | 45.54
+Bond    | 0.092735   | 0.092735   | 0.092735   |   0.0 |  1.87
+Neigh   | 2.4167     | 2.4167     | 2.4167     |   0.0 | 48.72
+Comm    | 0.054134   | 0.054134   | 0.054134   |   0.0 |  1.09
+Output  | 0.00050375 | 0.00050375 | 0.00050375 |   0.0 |  0.01
+Modify  | 0.10362    | 0.10362    | 0.10362    |   0.0 |  2.09
+Other   |            | 0.03366    |            |       |  0.68
+
+Nlocal:           9186 ave        9186 max        9186 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           4174 ave        4174 max        4174 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         178019 ave      178019 max      178019 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 178019
+Ave neighs/atom = 19.379382
+Ave special neighs/atom = 1.6322665
+Neighbor list builds = 271
+Dangerous builds = 0
+
+# ---- 3. cool mobile beads; DWF profile of mobile beads per 0.5-sigma bin ----
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        nwin  equal round((v_Thi-v_Tlo)/0.01)
+variable        nramp equal v_nwin*v_nfreq
+variable        ndw   equal 200
+variable        n1    equal v_nfreq-v_ndw
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_hm v_h v_A v_Ead file data/cool_${out}.dat
+fix             avg all ave/time 10 200 ${nfreq} v_Tc v_hm v_h v_A v_Ead file data/cool_${out}.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_hm v_h v_A v_Ead file data/cool_${out}.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_hm v_h v_A v_Ead file data/cool_smoke_under.dat
+compute         pu    mob property/atom xu yu zu
+compute         bins  mob chunk/atom bin/1d z lower 0.5 units box
+fix             ref   mob store/state 0 xu yu zu
+variable        dr2   atom (c_pu[1]-f_ref[1])^2+(c_pu[2]-f_ref[2])^2+(c_pu[3]-f_ref[3])^2
+fix             prof  mob ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_dr2 ave one file data/prof_${out}.dat
+fix             prof  mob ave/chunk 2000 1 ${nfreq} bins density/number v_dr2 ave one file data/prof_${out}.dat
+fix             prof  mob ave/chunk 2000 1 2000 bins density/number v_dr2 ave one file data/prof_${out}.dat
+fix             prof  mob ave/chunk 2000 1 2000 bins density/number v_dr2 ave one file data/prof_smoke_under.dat
+variable        r0    equal $(step)
+variable        r0    equal 4000
+variable        r1    equal $(step+v_nramp)
+variable        r1    equal 164000
+fix             1 mob nvt temp ${Thi} ${Tlo} 0.5
+fix             1 mob nvt temp 1 ${Tlo} 0.5
+fix             1 mob nvt temp 1 0.2 0.5
+variable        w loop ${nwin}
+variable        w loop 80
+label           win
+run             ${n1} start ${r0} stop ${r1}
+run             1800 start ${r0} stop ${r1}
+run             1800 start 4000 stop ${r1}
+run             1800 start 4000 stop 164000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 8.014 | 8.014 | 8.014 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+      4000   0.99627438    -0.11352441     5.9563233      9.7315261      0              14.705229    
+      5800   1.0016316      0.021455421    5.9887319      9.729736       0              14.720224    
+Loop time of 4.75164 on 1 procs for 1800 steps with 9186 atoms
+
+Performance: 163648.877 tau/day, 378.817 timesteps/s, 3.480 Matom-step/s
+99.8% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 2.1905     | 2.1905     | 2.1905     |   0.0 | 46.10
+Bond    | 0.097538   | 0.097538   | 0.097538   |   0.0 |  2.05
+Neigh   | 2.2033     | 2.2033     | 2.2033     |   0.0 | 46.37
+Comm    | 0.04992    | 0.04992    | 0.04992    |   0.0 |  1.05
+Output  | 0.00042161 | 0.00042161 | 0.00042161 |   0.0 |  0.01
+Modify  | 0.1795     | 0.1795     | 0.1795     |   0.0 |  3.78
+Other   |            | 0.03045    |            |       |  0.64
+
+Nlocal:           9186 ave        9186 max        9186 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           4152 ave        4152 max        4152 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         177658 ave      177658 max      177658 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 177658
+Ave neighs/atom = 19.340083
+Ave special neighs/atom = 1.6322665
+Neighbor list builds = 244
+Dangerous builds = 0
+fix             ref   mob store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+run             200 start ${r0} stop ${r1}
+run             200 start 4000 stop ${r1}
+run             200 start 4000 stop 164000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 8.014 | 8.014 | 8.014 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+      5800   1.0016316      0.021463832    5.9887319      9.729736       0              14.720224    
+      6000   1.0035274     -0.10453989     6.0077254      9.756984       0              14.723453    
+Loop time of 0.521116 on 1 procs for 200 steps with 9186 atoms
+
+Performance: 165797.864 tau/day, 383.791 timesteps/s, 3.526 Matom-step/s
+100.0% CPU use with 1 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 0.24134    | 0.24134    | 0.24134    |   0.0 | 46.31
+Bond    | 0.010842   | 0.010842   | 0.010842   |   0.0 |  2.08
+Neigh   | 0.23938    | 0.23938    | 0.23938    |   0.0 | 45.94
+Comm    | 0.0054951  | 0.0054951  | 0.0054951  |   0.0 |  1.05
+Output  | 0.00043032 | 0.00043032 | 0.00043032 |   0.0 |  0.08
+Modify  | 0.02011    | 0.02011    | 0.02011    |   0.0 |  3.86
+Other   |            | 0.00352    |            |       |  0.68
+
+Nlocal:           9186 ave        9186 max        9186 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Nghost:           4180 ave        4180 max        4180 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+Neighs:         177066 ave      177066 max      177066 min
+Histogram: 1 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 177066
+Ave neighs/atom = 19.275637
+Ave special neighs/atom = 1.6322665
+Neighbor list builds = 27
+Dangerous builds = 0
+next            w
+jump            SELF win
+run             ${n1} start ${r0} stop ${r1}
+run             1800 start ${r0} stop ${r1}
+run             1800 start 4000 stop ${r1}
+run             1800 start 4000 stop 164000
+Generated 0 of 3 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style fene/omp
+Per MPI rank memory allocation (min/avg/max) = 8.014 | 8.014 | 8.014 Mbytes
+   Step          Temp           Pzz            v_hm           v_h           v_Ead          PotEng    
+      6000   1.0035274     -0.10455977     6.0077254      9.756984       0              14.723453    

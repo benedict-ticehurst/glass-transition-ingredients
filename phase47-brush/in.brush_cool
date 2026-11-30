@@ -1,0 +1,95 @@
+# Phase 47: energy cooling of a film over a tethered brush on the rough FCC(100) crystal (Phase 44 in.rough_setup +
+# in.rough_cool protocol, speed-up settings). Brush mobile (frz 0) or frozen (frz 1) in its T = 1 LJ melt structure.
+# Both arms relax 500τ at T = 1 with the brush mobile; frz 1 then freezes the brush in that LJ melt structure before cooling.
+# Control: a plain h6 film (one atom type; -var xt 3 adds the unused types 2-4).
+# Types: 1 film, 2 substrate (created here), 3 anchor (frozen), 4 brush (= type 1 interactions; eps with the crystal).
+# Output columns (per FILM bead unless stated, ave over 0.01 in T): step T pe_f E_ff E_fb E_fs pe_b(per brush bead) pe_m(per mobile bead) h_f
+# Usage: lmp -in in.brush_cool -var src data/equil_g20_s1.data -var out g20_s1_m -var frz 0 -var seed 11111 -var dt 0.01 -var skin 0.5 -var nev 50
+variable        src   index data/equil_g20_s1.data
+variable        out   index test
+variable        xt    index 0
+variable        frz   index 0
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        skin  index 0.5
+variable        nev   index 50
+variable        dt    index 0.01
+variable        Thi   index 1.0
+variable        Tlo   index 0.2
+variable        trel  index 500
+units           lj
+atom_style      bond
+boundary        p p f
+pair_style      lj/cut 2.5
+pair_modify     shift yes
+bond_style      fene
+special_bonds   fene
+read_data       ${src} extra/atom/types ${xt}
+mass            * 1.0
+pair_coeff      * * 1.0 1.0 2.5
+pair_coeff      2 2 0.0 1.0 2.5
+pair_coeff      2 3 0.0 1.0 2.5
+pair_coeff      1 2 ${eps} 1.0 2.5
+pair_coeff      2 4 ${eps} 1.0 2.5
+bond_coeff      1 30.0 1.5 1.0 1.0
+variable        zh equal zhi
+change_box      all z final -2.5 ${zh}
+lattice         fcc 0.606815 origin 0 0 0
+region          slab block INF INF INF INF -2.0 0.1 units box
+create_atoms    2 region slab
+change_box      all boundary p p fs
+group           film  type 1
+group           sub   type 2
+group           anc   type 3
+group           brush type 4
+group           bra   type 3 4
+group           mobR  type 1 4                    # mobile during the T = 1 relax (all arms)
+if "${frz} == 0" then "group mob type 1 4" else "group mob type 1"
+group           fix0  subtract all mobR
+neighbor        ${skin} bin
+neigh_modify    every 1 delay 0 check yes exclude type 2 2 exclude type 2 3 exclude type 3 3
+comm_modify     cutoff 3.0
+timestep        ${dt}
+velocity        fix0 set 0 0 0
+compute         tR mobR temp
+compute         tp mob temp
+compute         pea all pe/atom
+compute         pef film reduce ave c_pea
+compute         peb brush reduce ave c_pea
+compute         pem mob reduce ave c_pea
+compute         ff film group/group film pair yes
+compute         fb film group/group bra pair yes
+compute         fs film group/group sub pair yes
+variable        nf  equal count(film)
+variable        Tc  equal c_tp
+variable        pef equal c_pef
+variable        peb equal c_peb
+variable        pem equal c_pem
+variable        Eff equal c_ff/v_nf
+variable        Efb equal c_fb/v_nf
+variable        Efs equal c_fs/v_nf
+variable        z2  atom z*z
+compute         z2  film reduce ave v_z2
+variable        zc  atom z
+compute         zm  film reduce ave v_zc
+variable        h   equal sqrt(12*(c_z2-c_zm*c_zm))
+thermo_style    custom step temp pe v_pef v_Efb v_Efs v_h
+thermo_modify   temp tR flush yes
+thermo          10000
+
+velocity        mobR create ${Thi} ${seed} dist gaussian
+fix             1 mobR nvt temp ${Thi} ${Thi} 0.5
+run             $(round(v_trel/v_dt))
+write_data      data/melt_${out}.data
+unfix           1
+if "${frz} == 1" then "velocity brush set 0 0 0" "neigh_modify exclude type 2 4 exclude type 3 4 exclude type 4 4"
+thermo_modify   temp tp
+variable        nrep  equal round(0.01/(v_rate*v_dt*v_nev))
+variable        nfreq equal v_nev*v_nrep
+variable        nwin  equal round((v_Thi-v_Tlo)/0.01)
+variable        nramp equal v_nwin*v_nfreq
+fix             avg all ave/time ${nev} ${nrep} ${nfreq} v_Tc v_pef v_Eff v_Efb v_Efs v_peb v_pem v_h file data/cool_${out}.dat
+fix             1 mob nvt temp ${Thi} ${Tlo} 0.5
+run             ${nramp}
+write_data      data/glass_${out}.data

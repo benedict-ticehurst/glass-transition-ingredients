@@ -1,0 +1,110 @@
+# Phase 14 (anneal): built from ../phase13-local-volume/in.free_cool; cooling interrupted by an isothermal anneal.
+# Phase 5: Phase 3 film cooling protocol at a chosen rate (input copied from ../phase3-films/in.film_cool)
+# Usage: lmp -in in.film_cool -var tag h10_s1 -var rate 1e-3 -var seed 11111 -log logs/log.cool_h10_s1
+#
+# Lateral area is FIXED (NVT). With lateral P = 0 the surface tension makes the
+# film shrink sideways and thicken (tested: Lx 30 -> 18.7). Only h responds to T.
+#
+# Thickness from the z-spread of the beads: for a uniform slab of thickness h,
+# var(z) = h^2/12, so h_eff = sqrt(12 var(z)). Volume = Lx*Ly*h_eff.
+
+variable        tag   index h10_s1
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        nrel  index 50000
+variable        Thi   index 1.0
+variable        Ta    index 0.60
+variable        ta    index 4000
+variable        Tlo   index 0.2
+variable        dt    equal 0.005
+
+units           lj
+atom_style      bond
+boundary        p p f
+pair_style      lj/cut 2.5
+pair_modify     shift yes
+bond_style      fene
+special_bonds   fene
+read_data       ../phase3-films/data/equil_${tag}.data
+pair_coeff      * * 1.0 1.0 2.5
+bond_coeff      1 30.0 1.5 1.0 1.0
+change_box      all boundary p p s           # z follows the film; no walls from here on
+
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+comm_modify     cutoff 3.0
+timestep        ${dt}
+
+variable        z2   atom z*z
+compute         z2   all reduce ave v_z2
+variable        zc   atom z
+compute         zm   all reduce ave v_zc
+variable        h    equal sqrt(12*(c_z2-c_zm*c_zm))
+variable        A    equal lx*ly
+variable        V    equal v_A*v_h
+variable        T    equal temp
+thermo_style    custom step temp pxx pyy pzz lx v_h pe
+thermo          10000
+thermo_modify   flush yes
+
+# ---- 1. Release + relax at T = 1 (fixed area) ----
+velocity        all create ${Thi} ${seed} dist gaussian
+fix             1 all nvt temp ${Thi} ${Thi} 0.5
+run             ${nrel}
+
+# ---- 2. Cool, averaging T, h, A, V in windows of dT = 0.01 ----
+# ---- Phase 14: cool Thi -> Ta (as Phase 13), anneal at Ta for ta tau, cool Ta -> Tlo (as Phase 13) ----
+# Probes identical to Phase 13 (Voronoi volume + DWF per 0.5-sigma bin, each dT = 0.01 window), written in two
+# parts (_1 above Ta, _2 below). During the anneal: T, h (and for rough: first-layer beads per sigma^2,
+# z < 1.35 above the substrate top) every 20 tau -> data/anneal_LBL.dat.
+variable        lbl   string free_${tag}_r${rate}_a${Ta}_t${ta}
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        nw1   equal round((v_Thi-v_Ta)/0.01)
+variable        nw2   equal round((v_Ta-v_Tlo)/0.01)
+variable        na    equal round(v_ta/v_dt)
+variable        ndw   equal 200
+variable        n1    equal v_nfreq-v_ndw
+print           "PHASE14: ${lbl}: ${nw1} windows to Ta, anneal ${na} steps, ${nw2} windows to Tlo"
+compute         vor   all voronoi/atom
+variable        vol   atom c_vor[1]
+compute         pu    all property/atom xu yu zu
+compute         bins  all chunk/atom bin/1d z lower 0.5 units box
+
+# part 1
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_T v_h v_A v_V file data/cool_${lbl}_1.dat
+fix             ref   all store/state 0 xu yu zu
+variable        dr2   atom (c_pu[1]-f_ref[1])^2+(c_pu[2]-f_ref[2])^2+(c_pu[3]-f_ref[3])^2
+fix             prof  all ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_vol v_dr2 ave one file data/prof_${lbl}_1.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nw1*v_nfreq)
+fix             1 all nvt temp ${Thi} ${Ta} 0.5
+variable        w loop ${nw1}
+label           win1
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   all store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w
+jump            SELF win1
+# anneal
+unfix           prof
+unfix           avg
+fix             1 all nvt temp ${Ta} ${Ta} 0.5
+fix             ann all ave/time 10 400 4000 v_T v_h file data/anneal_${lbl}.dat
+run             ${na}
+unfix           ann
+# part 2
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_T v_h v_A v_V file data/cool_${lbl}_2.dat
+fix             ref   all store/state 0 xu yu zu
+fix             prof  all ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_vol v_dr2 ave one file data/prof_${lbl}_2.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nw2*v_nfreq)
+fix             1 all nvt temp ${Ta} ${Tlo} 0.5
+variable        w2 loop ${nw2}
+label           win2
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   all store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w2
+jump            SELF win2
+write_data      data/glass_${lbl}.data

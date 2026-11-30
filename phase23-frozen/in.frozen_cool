@@ -1,0 +1,69 @@
+# Phase 23: an IDEAL IMMOBILISED LAYER of thickness d on the plain rough substrate (eps_ps 0.78, Phase 17/21 protocol).
+# After the 500 tau relax at T = 1, every bead with z < d is frozen in place (type 3: interacts as polymer, never moves).
+# Chains that cross z = d stay bonded to the frozen part (tethered tails and loops). d = 0: plain control.
+# Then: cool the MOBILE beads at q to 0.2 with the Phase 13 DWF probe (no Voronoi); thickness from mobile beads only.
+# Usage: lmp -in in.frozen_cool -var tag h10_s1 -var d 2.5 -var seed 11111
+# Files: data/cool_${out}.dat (step T_mob h_mob h_all A E_ad), data/prof_${out}.dat, data/glass_${out}.data
+variable        tag   index h10_s1
+variable        d     index 0
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        src   index data/equil_${tag}.data
+variable        nrel  index 100000
+variable        Thi   equal 1.0
+variable        Tlo   equal 0.2
+variable        dt    equal 0.005
+variable        out   string ${tag}_d${d}
+include         in.rough_setup
+
+# ---- 1. relax at T = 1 (fixed area, substrate on), as Phase 21 ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+run             ${nrel}
+
+# ---- 2. freeze z < d ----
+region          frz block INF INF INF INF INF ${d} units box
+group           frzr region frz
+group           frz intersect poly frzr
+group           mob subtract poly frz
+set             group frz type 3
+velocity        frz set 0 0 0
+neigh_modify    exclude type 2 3 exclude type 3 3
+compute         tm mob temp
+variable        nf equal count(frz)
+print           "PHASE23: ${out}: frozen $(v_nf) beads (z < ${d}), mobile $(count(mob))"
+compute         z2m  mob reduce ave v_z2
+compute         zmm  mob reduce ave v_zc
+variable        hm   equal sqrt(12*(c_z2m-c_zmm*c_zmm))
+variable        Tc   equal c_tm
+thermo_style    custom step temp pzz v_hm v_h v_Ead pe
+thermo_modify   temp tm flush yes
+unfix           1
+fix             1 mob nvt temp ${Thi} ${Thi} 0.5
+run             2000
+
+# ---- 3. cool mobile beads; DWF profile of mobile beads per 0.5-sigma bin ----
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        nwin  equal round((v_Thi-v_Tlo)/0.01)
+variable        nramp equal v_nwin*v_nfreq
+variable        ndw   equal 200
+variable        n1    equal v_nfreq-v_ndw
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_hm v_h v_A v_Ead file data/cool_${out}.dat
+compute         pu    mob property/atom xu yu zu
+compute         bins  mob chunk/atom bin/1d z lower 0.5 units box
+fix             ref   mob store/state 0 xu yu zu
+variable        dr2   atom (c_pu[1]-f_ref[1])^2+(c_pu[2]-f_ref[2])^2+(c_pu[3]-f_ref[3])^2
+fix             prof  mob ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_dr2 ave one file data/prof_${out}.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nramp)
+fix             1 mob nvt temp ${Thi} ${Tlo} 0.5
+variable        w loop ${nwin}
+label           win
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   mob store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w
+jump            SELF win
+write_data      data/glass_${out}.data

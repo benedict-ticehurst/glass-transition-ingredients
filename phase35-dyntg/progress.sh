@@ -1,0 +1,5 @@
+#!/bin/bash
+cd "$(dirname "$0")"
+for T in 0.40 0.43 0.46 0.49 0.53; do echo "T $T: rough $(ls data/final_rough_h20_s*_T$T.data 2>/dev/null | wc -l)/6   free $(ls data/final_free_h20_s*_T$T.data 2>/dev/null | wc -l)/$([ $T = 0.53 ] && echo 0 || echo 6)"; done
+echo "done $(ls data/final_*.data 2>/dev/null | wc -l)/54   lmp running: $(pgrep -c -x lmp)   errors: $(grep -l ERROR logs/log.* 2>/dev/null | wc -l)"
+for f in $(ls -t logs/log.* 2>/dev/null | head -3); do echo "  $f: $(grep -aE '^ +[0-9]+ ' $f | tail -1 | awk '{print "step",$1,"T",$2}')"; done

@@ -1,0 +1,3015 @@
+LAMMPS (22 Jul 2025 - Update 6)
+OMP_NUM_THREADS environment is not set. Defaulting to 1 thread.
+  using 1 OpenMP thread(s) per MPI task
+package omp 1
+using multi-threaded neighbor list subroutines
+# Phase 42 (Track C): reversible single site-bead bonds on the rough crystal, with a bond lifetime set by p_off.
+# Protocol (Phases 15/19/39 in one run): relax nrel at T = 1 -> cool at q to Ta -> [anneal ta tau at Ta] -> cool to 0.2
+#   -> reheat 0.2 -> Tr -> recool Tr -> 0.2, all at q = 1e-3. Bonds are made / broken throughout at T-independent rates:
+#   every nev steps each free site-bead pair within Rc = 1.2 bonds with prob pon (one bond per site and per bead), and each
+#   bond stretched beyond Rb = 1.12 (the common minimum of the bond and the LJ contact, so the switch is near force-free)
+#   breaks with prob poff. Mean lifetime = nev*dt/(poff * fraction of time stretched), measured, not assumed.
+#   (Rb = 0 crashed at T = 1: a bond broken at r ~ 0.85 switches LJ on with a ~250 force kick -> Bad FENE bond.)
+# Files: data/cool_${lbl}_{1,2,h,c}.dat (cols: step T h A V Ead nL pe Epp Eps ng), data/anneal_${lbl}.dat (step T h nL pe ng,
+#   every 20 tau), data/glass_${lbl}.data at the end.
+variable        src   index none
+variable        lbl   index test
+variable        nsite index 256
+variable        eps   index 0.78
+variable        Umin  index 0.78
+variable        pon   index 0.01
+variable        poff  index 0.001
+variable        nev   index 20
+variable        Rc    index 1.2
+variable        Rb    index 1.12
+variable        nch   index 500
+variable        seed  index 11111
+variable        rate  index 1e-3
+variable        Thi   index 1.0
+variable        Ta    index 0.52
+variable        ta    index 0
+variable        Tlo   index 0.2
+variable        Tr    index 0.80
+variable        nrel  index 100000
+variable        dt    equal 0.005
+include         in.hb_setup
+# Phase 42 (Track C): rough substrate with REVERSIBLE single-bond sites. Copy of ../phase22-graft/in.graft_setup.
+# Differences from Phase 22:
+#  - the site-bead bond (type 2) is harmonic/shift: minimum -${Umin} at r0 = 1.12 (the LJ contact distance), zero at
+#    1.28 (stiffness ~ 30, like the backbone). With Umin = eps it has the energy of the LJ contact it replaces (bonded
+#    site-bead pairs have no LJ, special_bonds fene). Read with bond_style fene (the data files carry FENE coeffs), then
+#    switched to hybrid.
+#  - bonds are made and broken in in.hb_seg (bond/create re-made every chunk; see PLAN Track C); beads keep type 1.
+# Needs: ${src}, ${eps}, ${nsite}, ${Umin}.
+# Base: ../phase20-sites/in.site_setup (Phase 17 plain rough substrate, eps_ps = ${eps} for every substrate atom).
+# (Phase 22 header follows.)
+# ${nsite} random top-layer atoms (of 512; fixed pattern, seed 7777) become type-3 sites. Their LJ with beads stays ${eps}
+# (same as the background), but each site can form ONE permanent FENE bond (bond type 2, same coefficients as the backbone)
+# to a bead within Rmin = 1.3 (fix bond/create, defined per window in in.graft_cool). A grafted bead becomes type 4
+# (identical interactions to type 1), so a bead is grafted at most once and a site at most once (maxbond 1). Bonds never break.
+# Needs: ${src}, ${eps}, ${nsite}.
+units           lj
+atom_style      bond
+boundary        p p f
+pair_style      lj/cut 2.5
+pair_modify     shift yes
+bond_style      fene
+special_bonds   fene
+read_data       ${src} extra/atom/types 3 extra/bond/types 1 extra/bond/per/atom 6 extra/special/per/atom 24
+read_data       ../phase3-films/data/equil_h6_s1.data extra/atom/types 3 extra/bond/types 1 extra/bond/per/atom 6 extra/special/per/atom 24
+Reading data file ...
+  orthogonal box = (0 0 0) to (30 30 8)
+  1 by 1 by 1 MPI processor grid
+  reading atoms ...
+  4600 atoms
+  reading velocities ...
+  4600 velocities
+  scanning bonds ...
+  7 = max bonds/atom
+  orthogonal box = (0 0 0) to (30 30 8)
+  1 by 1 by 1 MPI processor grid
+  reading bonds ...
+  4508 bonds
+Finding 1-2 1-3 1-4 neighbors ...
+  special bond factors lj:    0        1        1       
+  special bond factors coul:  0        1        1       
+     2 = max # of 1-2 neighbors
+    26 = max # of special neighbors
+  special bonds CPU = 0.001 seconds
+  read_data CPU = 0.021 seconds
+mass            * 1.0
+bond_style      hybrid fene harmonic/shift
+bond_coeff      1 fene 30.0 1.5 1.0 1.0
+bond_coeff      2 harmonic/shift ${Umin} 1.12 1.28
+bond_coeff      2 harmonic/shift 0.78 1.12 1.28
+pair_coeff      * * 0.0 1.0 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+pair_coeff      1 4 1.0 1.0 2.5
+pair_coeff      4 4 1.0 1.0 2.5
+pair_coeff      1 2*3 ${eps} 1.0 2.5
+pair_coeff      1 2*3 0.78 1.0 2.5
+pair_coeff      2*3 4 ${eps} 1.0 2.5
+pair_coeff      2*3 4 0.78 1.0 2.5
+
+variable        zh equal zhi
+change_box      all z final -2.5 ${zh}
+change_box      all z final -2.5 8
+Changing box ...
+  orthogonal box = (0 0 -2.5) to (30 30 8)
+lattice         fcc 0.606815 origin 0 0 0        # reduced density 4/a^3 with a = 1.875
+Lattice spacing in x,y,z = 1.8749998 1.8749998 1.8749998
+region          slab block INF INF INF INF -2.0 0.1 units box
+create_atoms    2 region slab
+Created 1536 atoms
+  using lattice units in orthogonal box = (0 0 -2.5) to (30 30 8)
+  create_atoms CPU = 0.000 seconds
+region          toplay block INF INF INF INF -0.1 0.1 units box
+group           toplay region toplay
+512 atoms in group toplay
+set             group toplay type/subset 3 ${nsite} 7777
+set             group toplay type/subset 3 256 7777
+Setting atom values ...
+  256 settings made for type/subset
+change_box      all boundary p p fs
+Changing box ...
+
+group           poly type 1
+4600 atoms in group poly
+group           sub  type 2 3
+1536 atoms in group sub
+group           site type 3
+256 atoms in group site
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes exclude type 2 2 exclude type 2 3 exclude type 3 3
+comm_modify     cutoff 3.0
+timestep        0.005
+velocity        sub set 0 0 0
+compute         tp poly temp
+compute         eps poly group/group sub pair yes
+
+variable        z2   atom z*z
+compute         z2   poly reduce ave v_z2
+variable        zc   atom z
+compute         zm   poly reduce ave v_zc
+variable        h    equal sqrt(12*(c_z2-c_zm*c_zm))
+variable        A    equal lx*ly
+variable        V    equal v_A*v_h
+variable        Tc   equal c_tp
+variable        Ead  equal c_eps/v_A
+region          lay1 block INF INF INF INF -1.0 1.35 units box
+variable        nL   equal count(poly,lay1)/v_A
+compute         cb   all count/type bond
+variable        ng   equal c_cb[2]                 # grafts so far
+thermo_style    custom step temp pzz v_h v_Ead v_nL v_ng pe
+thermo_modify   temp tp flush yes
+WARNING: Temperature for thermo pressure is not for group all (src/thermo.cpp:569)
+thermo          10000
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+compute         pea   poly pe/atom
+compute         pem   poly reduce ave c_pea
+variable        pe    equal c_pem
+compute         pp    poly group/group poly pair yes
+variable        Epp   equal c_pp/count(poly)
+variable        Eps   equal c_eps/count(poly)
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} ${seed}
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} ${seed}
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} ${seed}
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 ${seed}
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11111
+fix             br all bond/break ${nev} 2 ${Rb} prob ${poff} $(v_seed+7)
+fix             br all bond/break 20 2 ${Rb} prob ${poff} $(v_seed+7)
+fix             br all bond/break 20 2 1.12 prob ${poff} $(v_seed+7)
+fix             br all bond/break 20 2 1.12 prob 5e-5 $(v_seed+7)
+fix             br all bond/break 20 2 1.12 prob 5e-5 11118
+thermo_style    custom step temp v_h v_nL v_ng f_br[2] pe
+WARNING: New thermo_style command, previous thermo_modify settings will be lost (src/output.cpp:912)
+thermo          20000
+thermo_modify   temp tp flush yes
+WARNING: Temperature for thermo pressure is not for group all (src/thermo.cpp:569)
+# ---- relax at T = 1 ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+velocity        poly create 1.0 ${seed} dist gaussian
+velocity        poly create 1.0 11111 dist gaussian
+variable        T0 equal ${Thi}
+variable        T0 equal 1.0
+variable        T1 equal ${Thi}
+variable        T1 equal 1.0
+variable        nseg equal ${nrel}
+variable        nseg equal 20000
+include         in.hb_seg
+# Phase 42: one thermostat segment T0 -> T1 over nseg steps (a multiple of nch), run in chunks of nch steps.
+# fix bond/create is re-made before every chunk (fresh bond count; bond/break never updates it, PLAN Track C).
+# Needs: T0, T1, nseg, nch, nev, pon, seed; fix cr must exist on entry.
+variable        s0 equal $(step)
+variable        s0 equal 0
+variable        s1 equal $(step+v_nseg)
+variable        s1 equal 20000
+fix             1 poly nvt temp ${T0} ${T1} 0.5
+fix             1 poly nvt temp 1 ${T1} 0.5
+fix             1 poly nvt temp 1 1 0.5
+variable        kk loop $(round(v_nseg/v_nch))
+variable        kk loop 40
+label           segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11111
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 7
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.575 | 8.575 | 8.575 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+         0   1              6.5245922      0.57666667     0              0              12.631211    
+       500   1.0483082      6.0039973      0.61444444     1              0              12.2995      
+Loop time of 0.988858 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11112
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+       500   1.0483082      6.0039973      0.61444444     1              0              12.2995      
+      1000   0.98788401     5.9294715      0.72555556     1              0              12.178021    
+Loop time of 1.03073 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11113
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      1000   0.98788401     5.9294715      0.72555556     1              0              12.178021    
+      1500   1.0035147      5.9991183      0.69888889     1              0              12.216504    
+Loop time of 1.02294 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11114
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.954 | 8.954 | 8.954 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      1500   1.0035147      5.9991183      0.69888889     1              0              12.216504    
+      2000   1.0017726      5.9784195      0.67222222     1              0              12.210813    
+Loop time of 1.01232 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11115
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.954 | 8.954 | 8.954 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      2000   1.0017726      5.9784195      0.67222222     1              0              12.210813    
+      2500   1.0074826      5.9567497      0.68666667     1              0              12.20223     
+Loop time of 1.01776 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11116
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      2500   1.0074826      5.9567497      0.68666667     1              0              12.20223     
+      3000   1.0029227      5.9559654      0.69888889     1              0              12.201964    
+Loop time of 1.0213 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11117
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      3000   1.0029227      5.9559654      0.69888889     1              0              12.201964    
+      3500   0.99571238     5.9763272      0.71222222     1              0              12.2019      
+Loop time of 1.02418 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11118
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      3500   0.99571238     5.9763272      0.71222222     1              0              12.2019      
+      4000   0.98584749     5.9788586      0.69222222     1              0              12.202607    
+Loop time of 1.02579 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11119
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.955 | 8.955 | 8.955 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      4000   0.98584749     5.9788586      0.69222222     1              0              12.202607    
+      4500   0.99652716     5.99236        0.71777778     1              0              12.202713    
+Loop time of 1.02966 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11120
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      4500   0.99652716     5.99236        0.71777778     1              0              12.202713    
+      5000   0.99998056     5.9780515      0.70111111     2              0              12.202635    
+Loop time of 1.01195 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11121
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      5000   0.99998056     5.9780515      0.70111111     2              0              12.202635    
+      5500   1.0106651      5.9824045      0.70222222     3              0              12.200611    
+Loop time of 1.01976 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11122
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.955 | 8.955 | 8.955 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      5500   1.0106651      5.9824045      0.70222222     3              0              12.200611    
+      6000   0.98863735     6.0070553      0.70222222     3              0              12.20754     
+Loop time of 1.03882 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11123
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      6000   0.98863735     6.0070553      0.70222222     3              0              12.20754     
+      6500   0.99039582     5.9911259      0.72333333     3              0              12.212024    
+Loop time of 1.02292 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11124
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      6500   0.99039582     5.9911259      0.72333333     3              0              12.212024    
+      7000   0.99687729     5.9604698      0.68777778     3              0              12.201967    
+Loop time of 1.03009 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11125
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      7000   0.99687729     5.9604698      0.68777778     3              0              12.201967    
+      7500   0.9956763      5.9639824      0.69777778     3              0              12.183766    
+Loop time of 1.02614 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11126
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.954 | 8.954 | 8.954 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      7500   0.9956763      5.9639824      0.69777778     3              0              12.183766    
+      8000   1.0044019      5.9775056      0.72777778     4              0              12.179838    
+Loop time of 1.0189 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11127
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.954 | 8.954 | 8.954 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      8000   1.0044019      5.9775056      0.72777778     4              0              12.179838    
+      8500   1.009654       5.9701849      0.68           4              0              12.215048    
+Loop time of 1.03701 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11128
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      8500   1.009654       5.9701849      0.68           4              0              12.215048    
+      9000   0.99720989     5.9166854      0.70111111     4              0              12.181557    
+Loop time of 1.02646 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11129
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      9000   0.99720989     5.9166854      0.70111111     4              0              12.181557    
+      9500   0.99835269     6.0251016      0.69           4              0              12.237643    
+Loop time of 1.03293 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11130
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+      9500   0.99835269     6.0251016      0.69           4              0              12.237643    
+     10000   0.98468239     5.9838574      0.70444444     4              0              12.199175    
+Loop time of 1.01971 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11131
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     10000   0.98468239     5.9838574      0.70444444     4              0              12.199175    
+     10500   0.98563124     5.9652467      0.72555556     4              0              12.209655    
+Loop time of 1.02463 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11132
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.955 | 8.955 | 8.955 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     10500   0.98563124     5.9652467      0.72555556     4              0              12.209655    
+     11000   1.0045188      5.9435493      0.72666667     4              0              12.187999    
+Loop time of 1.03059 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11133
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     11000   1.0045188      5.9435493      0.72666667     4              0              12.187999    
+     11500   1.0105277      5.951077       0.70777778     4              0              12.180005    
+Loop time of 1.0348 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11134
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     11500   1.0105277      5.951077       0.70777778     4              0              12.180005    
+     12000   0.9911092      5.9531506      0.72555556     5              0              12.185327    
+Loop time of 1.02333 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11135
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     12000   0.9911092      5.9531506      0.72555556     5              0              12.185327    
+     12500   1.0313123      6.0655759      0.71111111     6              0              12.226029    
+Loop time of 1.04407 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11136
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.955 | 8.955 | 8.955 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     12500   1.0313123      6.0655759      0.71111111     6              0              12.226029    
+     13000   0.98396953     6.0083777      0.71222222     6              0              12.20058     
+Loop time of 1.03944 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11137
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.954 | 8.954 | 8.954 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     13000   0.98396953     6.0083777      0.71222222     6              0              12.20058     
+     13500   0.99625178     6.0010785      0.72111111     6              0              12.201197    
+Loop time of 1.02084 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11138
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     13500   0.99625178     6.0010785      0.72111111     6              0              12.201197    
+     14000   1.0110388      5.943364       0.71888889     6              0              12.165512    
+Loop time of 1.0147 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11139
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     14000   1.0110388      5.943364       0.71888889     6              0              12.165512    
+     14500   1.010683       5.9585618      0.71333333     6              0              12.161202    
+Loop time of 1.02427 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11140
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     14500   1.010683       5.9585618      0.71333333     6              0              12.161202    
+     15000   0.99109269     5.9638418      0.71444444     6              0              12.196047    
+Loop time of 1.01437 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11141
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     15000   0.99109269     5.9638418      0.71444444     6              0              12.196047    
+     15500   1.0086735      6.0249173      0.69222222     6              0              12.216557    
+Loop time of 1.03086 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11142
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     15500   1.0086735      6.0249173      0.69222222     6              0              12.216557    
+     16000   1.0127378      6.0242141      0.71333333     6              0              12.222096    
+Loop time of 1.03218 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11143
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     16000   1.0127378      6.0242141      0.71333333     6              0              12.222096    
+     16500   1.0235443      6.0249259      0.71333333     6              0              12.236463    
+Loop time of 1.01205 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11144
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.954 | 8.954 | 8.954 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     16500   1.0235443      6.0249259      0.71333333     6              0              12.236463    
+     17000   1.0024422      5.9772336      0.68888889     6              0              12.200654    
+Loop time of 1.01127 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11145
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     17000   1.0024422      5.9772336      0.68888889     6              0              12.200654    
+     17500   0.99514625     5.9251857      0.71           7              0              12.196548    
+Loop time of 1.02411 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11146
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     17500   0.99514625     5.9251857      0.71           7              0              12.196548    
+     18000   1.0324948      5.9170271      0.67333333     7              0              12.189115    
+Loop time of 1.02974 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11147
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     18000   1.0324948      5.9170271      0.67333333     7              0              12.189115    
+     18500   1.0232385      5.9554841      0.73222222     7              0              12.214904    
+Loop time of 1.01153 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11148
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     18500   1.0232385      5.9554841      0.73222222     7              0              12.214904    
+     19000   1.0262336      5.9723775      0.70666667     7              0              12.20675     
+Loop time of 1.0177 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11149
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     19000   1.0262336      5.9723775      0.70666667     7              0              12.20675     
+     19500   1.0158489      5.958247       0.71444444     7              0              12.187026    
+Loop time of 1.02561 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11150
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 0 stop ${s1} post no
+run             500 start 0 stop 20000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.954 | 8.954 | 8.954 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     19500   1.0158489      5.958247       0.71444444     7              0              12.187026    
+     20000   1.0057728      5.9372837      0.70222222     7              0              12.189287    
+Loop time of 1.03325 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+# ---- cool Thi -> Ta ----
+variable        cols  string "v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng"
+fix             avg all ave/time 10 ${nrep} ${nfreq} ${cols} file data/cool_${lbl}_1.dat
+fix             avg all ave/time 10 200 ${nfreq} ${cols} file data/cool_${lbl}_1.dat
+fix             avg all ave/time 10 200 2000 ${cols} file data/cool_${lbl}_1.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_${lbl}_1.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_bench_1.dat
+variable        T0 equal ${Thi}
+variable        T0 equal 1.0
+variable        T1 equal ${Ta}
+variable        T1 equal 0.99
+variable        nseg equal $(round((v_Thi-v_Ta)/0.01)*v_nfreq)
+variable        nseg equal 2000
+include         in.hb_seg
+# Phase 42: one thermostat segment T0 -> T1 over nseg steps (a multiple of nch), run in chunks of nch steps.
+# fix bond/create is re-made before every chunk (fresh bond count; bond/break never updates it, PLAN Track C).
+# Needs: T0, T1, nseg, nch, nev, pon, seed; fix cr must exist on entry.
+variable        s0 equal $(step)
+variable        s0 equal 20000
+variable        s1 equal $(step+v_nseg)
+variable        s1 equal 22000
+fix             1 poly nvt temp ${T0} ${T1} 0.5
+fix             1 poly nvt temp 1 ${T1} 0.5
+fix             1 poly nvt temp 1 0.99 0.5
+variable        kk loop $(round(v_nseg/v_nch))
+variable        kk loop 4
+label           segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11151
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 20000 stop ${s1} post no
+run             500 start 20000 stop 22000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 8.961 | 8.961 | 8.961 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     20000   1.0057728      5.9372837      0.70222222     7              0              12.189287    
+     20500   0.98723724     5.963573       0.70222222     7              0              12.195018    
+Loop time of 1.16566 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11152
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 20000 stop ${s1} post no
+run             500 start 20000 stop 22000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 9.086 | 9.086 | 9.086 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     20500   0.98723724     5.963573       0.70222222     7              0              12.195018    
+     21000   1.0141379      6.0179873      0.71666667     7              0              12.226427    
+Loop time of 1.15565 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11153
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 20000 stop ${s1} post no
+run             500 start 20000 stop 22000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 9.086 | 9.086 | 9.086 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     21000   1.0141379      6.0179873      0.71666667     7              0              12.226427    
+     21500   0.98925348     5.9644851      0.71111111     7              0              12.168299    
+Loop time of 1.15381 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11154
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 20000 stop ${s1} post no
+run             500 start 20000 stop 22000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 9.08 | 9.08 | 9.08 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     21500   0.98925348     5.9644851      0.71111111     7              0              12.168299    
+     22000   0.99018631     5.9735024      0.72666667     7              0              12.167514    
+Loop time of 1.14963 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           avg
+# ---- anneal ----
+if "${ta} > 0" then "fix ann all ave/time 10 400 4000 v_Tc v_h v_nL v_pe v_ng file data/anneal_${lbl}.dat"                     "variable T0 equal ${Ta}" "variable T1 equal ${Ta}" "variable nseg equal $(round(v_ta/v_dt))"                     "include in.hb_seg" "unfix ann"
+# ---- cool Ta -> Tlo ----
+fix             avg all ave/time 10 ${nrep} ${nfreq} ${cols} file data/cool_${lbl}_2.dat
+fix             avg all ave/time 10 200 ${nfreq} ${cols} file data/cool_${lbl}_2.dat
+fix             avg all ave/time 10 200 2000 ${cols} file data/cool_${lbl}_2.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_${lbl}_2.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_bench_2.dat
+variable        T0 equal ${Ta}
+variable        T0 equal 0.99
+variable        T1 equal ${Tlo}
+variable        T1 equal 0.98
+variable        nseg equal $(round((v_Ta-v_Tlo)/0.01)*v_nfreq)
+variable        nseg equal 2000
+include         in.hb_seg
+# Phase 42: one thermostat segment T0 -> T1 over nseg steps (a multiple of nch), run in chunks of nch steps.
+# fix bond/create is re-made before every chunk (fresh bond count; bond/break never updates it, PLAN Track C).
+# Needs: T0, T1, nseg, nch, nev, pon, seed; fix cr must exist on entry.
+variable        s0 equal $(step)
+variable        s0 equal 22000
+variable        s1 equal $(step+v_nseg)
+variable        s1 equal 24000
+fix             1 poly nvt temp ${T0} ${T1} 0.5
+fix             1 poly nvt temp 0.99 ${T1} 0.5
+fix             1 poly nvt temp 0.99 0.98 0.5
+variable        kk loop $(round(v_nseg/v_nch))
+variable        kk loop 4
+label           segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11155
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 22000 stop ${s1} post no
+run             500 start 22000 stop 24000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 9.086 | 9.086 | 9.086 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     22000   0.99018631     5.9735024      0.72666667     7              0              12.167514    
+     22500   0.96708438     5.9842501      0.69555556     7              0              12.187599    
+Loop time of 1.16546 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11156
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 22000 stop ${s1} post no
+run             500 start 22000 stop 24000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 9.086 | 9.086 | 9.086 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     22500   0.96708438     5.9842501      0.69555556     7              0              12.187599    
+     23000   0.98151284     5.9616516      0.72444444     7              0              12.167579    
+Loop time of 1.1663 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11157
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 22000 stop ${s1} post no
+run             500 start 22000 stop 24000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 9.08 | 9.08 | 9.08 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     23000   0.98151284     5.9616516      0.72444444     7              0              12.167579    
+     23500   0.98102211     5.9074532      0.73444444     7              0              12.136685    
+Loop time of 1.16392 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11158
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 22000 stop ${s1} post no
+run             500 start 22000 stop 24000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+Per MPI rank memory allocation (min/avg/max) = 9.086 | 9.086 | 9.086 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     23500   0.98102211     5.9074532      0.73444444     7              0              12.136685    
+     24000   0.97859179     5.9264643      0.71555556     8              0              12.154926    
+Loop time of 1.16274 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           avg
+# ---- reheat to Tr, recool ----
+fix             avg all ave/time 10 ${nrep} ${nfreq} ${cols} file data/cool_${lbl}_h.dat
+fix             avg all ave/time 10 200 ${nfreq} ${cols} file data/cool_${lbl}_h.dat
+fix             avg all ave/time 10 200 2000 ${cols} file data/cool_${lbl}_h.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_${lbl}_h.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_bench_h.dat
+variable        T0 equal ${Tlo}
+variable        T0 equal 0.98
+variable        T1 equal ${Tr}
+variable        T1 equal 0.99
+variable        nseg equal $(round((v_Tr-v_Tlo)/0.01)*v_nfreq)
+variable        nseg equal 2000
+include         in.hb_seg
+# Phase 42: one thermostat segment T0 -> T1 over nseg steps (a multiple of nch), run in chunks of nch steps.
+# fix bond/create is re-made before every chunk (fresh bond count; bond/break never updates it, PLAN Track C).
+# Needs: T0, T1, nseg, nch, nev, pon, seed; fix cr must exist on entry.
+variable        s0 equal $(step)
+variable        s0 equal 24000
+variable        s1 equal $(step+v_nseg)
+variable        s1 equal 26000
+fix             1 poly nvt temp ${T0} ${T1} 0.5
+fix             1 poly nvt temp 0.98 ${T1} 0.5
+fix             1 poly nvt temp 0.98 0.99 0.5
+variable        kk loop $(round(v_nseg/v_nch))
+variable        kk loop 4
+label           segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11159
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 24000 stop ${s1} post no
+run             500 start 24000 stop 26000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.086 | 9.086 | 9.086 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     24000   0.97859179     5.9264643      0.71555556     8              0              12.154926    
+     24500   0.98530244     5.9414938      0.72222222     8              0              12.167668    
+Loop time of 1.15467 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11160
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 24000 stop ${s1} post no
+run             500 start 24000 stop 26000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.08 | 9.08 | 9.08 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     24500   0.98530244     5.9414938      0.72222222     8              0              12.167668    
+     25000   0.97285226     5.9073869      0.71666667     8              0              12.124835    
+Loop time of 1.17281 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11161
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 24000 stop ${s1} post no
+run             500 start 24000 stop 26000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.079 | 9.079 | 9.079 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     25000   0.97285226     5.9073869      0.71666667     8              0              12.124835    
+     25500   0.99597492     5.9796412      0.71777778     9              0              12.17522     
+Loop time of 1.17009 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11162
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 24000 stop ${s1} post no
+run             500 start 24000 stop 26000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.079 | 9.079 | 9.079 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     25500   0.99597492     5.9796412      0.71777778     9              0              12.17522     
+     26000   0.9942282      5.9705277      0.68666667     9              0              12.183828    
+Loop time of 1.18087 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           avg
+fix             avg all ave/time 10 ${nrep} ${nfreq} ${cols} file data/cool_${lbl}_c.dat
+fix             avg all ave/time 10 200 ${nfreq} ${cols} file data/cool_${lbl}_c.dat
+fix             avg all ave/time 10 200 2000 ${cols} file data/cool_${lbl}_c.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_${lbl}_c.dat
+fix             avg all ave/time 10 200 2000 v_Tc v_h v_A v_V v_Ead v_nL v_pe v_Epp v_Eps v_ng file data/cool_bench_c.dat
+variable        T0 equal ${Tr}
+variable        T0 equal 0.99
+variable        T1 equal ${Tlo}
+variable        T1 equal 0.98
+include         in.hb_seg
+# Phase 42: one thermostat segment T0 -> T1 over nseg steps (a multiple of nch), run in chunks of nch steps.
+# fix bond/create is re-made before every chunk (fresh bond count; bond/break never updates it, PLAN Track C).
+# Needs: T0, T1, nseg, nch, nev, pon, seed; fix cr must exist on entry.
+variable        s0 equal $(step)
+variable        s0 equal 26000
+variable        s1 equal $(step+v_nseg)
+variable        s1 equal 28000
+fix             1 poly nvt temp ${T0} ${T1} 0.5
+fix             1 poly nvt temp 0.99 ${T1} 0.5
+fix             1 poly nvt temp 0.99 0.98 0.5
+variable        kk loop $(round(v_nseg/v_nch))
+variable        kk loop 4
+label           segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11163
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 26000 stop ${s1} post no
+run             500 start 26000 stop 28000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.086 | 9.086 | 9.086 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     26000   0.9942282      5.9705277      0.68666667     9              0              12.183828    
+     26500   0.98277438     5.9206525      0.71888889     9              0              12.163223    
+Loop time of 1.16554 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11164
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 26000 stop ${s1} post no
+run             500 start 26000 stop 28000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.085 | 9.085 | 9.085 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     26500   0.98277438     5.9206525      0.71888889     9              0              12.163223    
+     27000   0.99098888     5.9910146      0.70111111     9              0              12.184798    
+Loop time of 1.17495 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11165
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 26000 stop ${s1} post no
+run             500 start 26000 stop 28000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.079 | 9.079 | 9.079 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     27000   0.99098888     5.9910146      0.70111111     9              0              12.184798    
+     27500   0.98703432     5.9873184      0.72222222     9              0              12.151103    
+Loop time of 1.16788 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           cr
+fix             cr all bond/create ${nev} 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 ${Rc} 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob ${pon} $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 $(v_seed+round(step/v_nch))
+fix             cr all bond/create 20 3 1 1.2 2 iparam 1 3 jparam 1 1 prob 5e-5 11166
+run             ${nch} start ${s0} stop ${s1} post no
+run             500 start ${s0} stop ${s1} post no
+run             500 start 26000 stop ${s1} post no
+run             500 start 26000 stop 28000 post no
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 2.8
+  ghost atom cutoff = 3
+  binsize = 1.4, bins = 22 22 8
+  4 neighbor lists, perpetual/occasional/extra = 1 3 0
+  (1) pair lj/cut/omp, perpetual
+      attributes: half, newton on, omp
+      pair build: half/bin/newton/omp
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (3) compute group/group, occasional, copy from (1)
+      attributes: half, newton on, omp
+      pair build: copy
+      stencil: none
+      bin: none
+  (4) fix bond/create, occasional, copy from (1)
+      attributes: half, newton on
+      pair build: copy
+      stencil: none
+      bin: none
+WARNING: Inconsistent image flags
+For more information see https://docs.lammps.org/err0027 (src/domain.cpp:1052)
+Per MPI rank memory allocation (min/avg/max) = 9.079 | 9.079 | 9.079 Mbytes
+   Step          Temp           v_h            v_nL           v_ng         f_br[2]         PotEng    
+     27500   0.98703432     5.9873184      0.72222222     9              0              12.151103    
+     28000   0.98497029     5.9962779      0.7            9              0              12.157449    
+Loop time of 1.15763 on 1 procs for 500 steps with 6136 atoms
+
+next            kk
+jump            SELF segl
+unfix           avg
+write_data      data/glass_${lbl}.data
+write_data      data/glass_bench.data
+System init for write_data ...
+Generated 0 of 6 mixed pair_coeff terms from geometric mixing rule
+Last active /omp style is bond_style harmonic/shift
+WARNING: Using fix bond/create multiple times or with fix bond/break may not work as expected (src/MC/fix_bond_create.cpp:262)
+WARNING: Not all mixed pair coeffs generated from mixing. Use write_data with 'pair ij' option to store all pair coeffs. (src/write_data.cpp:375)
+print           "PHASE42: ${lbl} done"
+PHASE42: bench done
+Total wall time: 0:01:00

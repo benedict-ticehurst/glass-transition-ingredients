@@ -1,0 +1,56 @@
+# Phase 39: anneal on the rough crystal. = ../phase32-box/in.rough_cool (relax 500 tau at T = 1, cool at q = 1e-3,
+# same columns) with the cooling interrupted by an isothermal anneal at Ta for ta tau (Phases 14/19 protocol;
+# Phase 19 annealed 4000 tau, here 10^4 by default). The ramp keeps the same linear schedule through run start/stop.
+# During the anneal, every 20 tau: T, h, first-layer beads per sigma^2 (z < 1.35) -> data/anneal_${out}.dat, and a dump
+# of first-layer beads (id mol z) every 200 tau -> dumps/lay_${out}.lammpstrj (residence).
+# Usage: lmp -in in.rough_anneal -var tag s1 -var src <film> -var eps 0.78 -var seed 11111 -var Ta 0.52 -var ta 10000
+variable        tag   index s1
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        src   index data/equil_${tag}.data
+variable        Ta    index 0.52
+variable        ta    index 10000
+variable        nrel  index 100000
+variable        Thi   equal 1.0
+variable        Tlo   equal 0.2
+variable        dt    equal 0.005
+variable        out   string ${tag}_e${eps}_a${Ta}_t${ta}
+include         in.rough_setup
+
+# ---- 1. relax at T = 1 (fixed area, substrate on) ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+run             ${nrel}
+
+# ---- 2. cool Thi -> Ta, anneal, cool Ta -> Tlo; columns as Phase 32: step T h A V E_ad/area PE Epp Eps (+ nL) ----
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        n1    equal round((v_Thi-v_Ta)/0.01)*v_nfreq
+variable        n2    equal round((v_Ta-v_Tlo)/0.01)*v_nfreq
+variable        na    equal round(v_ta/v_dt)
+compute         pea   poly pe/atom
+compute         pem   poly reduce ave c_pea
+variable        pe    equal c_pem
+compute         pp    poly group/group poly pair yes
+variable        Epp   equal c_pp/count(poly)
+variable        Eps   equal c_eps/count(poly)
+region          lay1 block INF INF INF INF -1.0 1.35 units box
+variable        nL    equal count(poly,lay1)/v_A
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead v_pe v_Epp v_Eps v_nL file data/cool_${out}_1.dat
+fix             1 poly nvt temp ${Thi} ${Ta} 0.5
+run             ${n1}
+unfix           avg
+# anneal
+fix             1 poly nvt temp ${Ta} ${Ta} 0.5
+fix             ann all ave/time 10 400 4000 v_Tc v_h v_nL v_pe v_Eps file data/anneal_${out}.dat
+dump            lay poly custom 40000 dumps/lay_${out}.lammpstrj id mol z
+dump_modify     lay thresh z < 1.35 first yes
+run             ${na}
+undump          lay
+unfix           ann
+# Ta -> Tlo
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead v_pe v_Epp v_Eps v_nL file data/cool_${out}_2.dat
+fix             1 poly nvt temp ${Ta} ${Tlo} 0.5
+run             ${n2}
+write_data      data/glass_${out}.data

@@ -1,0 +1,54 @@
+# Phase 20: site substrate (in.site_setup); cool file gains columns nL (7) and occ (8).
+# Phase 13 copy of ../phase10-local-tg/in.rough_cool: the z dump is replaced by in-run probes (Voronoi volume,
+# Debye-Waller factor per height bin). Cooling protocol, seeds and outputs otherwise identical.
+# Phase 8a: cool a film on the ROUGH substrate (same protocol as phase6-supported/in.supp_cool).
+# Usage: lmp -in in.rough_cool -var tag h10_s1 -var eps 0.78 -var rate 1e-3 -var seed 11111
+variable        tag   index h10_s1
+variable        esite index 3.0
+variable        nsite index 64
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        src   string ../phase3-films/data/equil_${tag}.data
+variable        Thi   equal 1.0
+variable        Tlo   equal 0.2
+variable        dt    equal 0.005
+variable        out   string ${tag}_es${esite}_r${rate}
+include         in.site_setup
+
+# ---- 1. relax at T = 1 (fixed area, substrate on) ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+run             100000
+
+# ---- 2. cool; columns: step T h A V E_ad/area ----
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        nwin  equal round((v_Thi-v_Tlo)/0.01)
+variable        nramp equal v_nwin*v_nfreq
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead v_nL v_occ file data/cool_site_${out}.dat
+# ---- Phase 13 probes (replace the single ramp run; same linear ramp via run start/stop) ----
+# Each dT = 0.01 window (nfreq steps): positions stored 1 tau (200 steps) before the window end; at the
+# end, per 0.5-sigma height bin of polymer beads: number density, mean Voronoi volume, mean dr^2 over 1 tau
+# (Debye-Waller factor <u^2>). Bin origin = box bottom (rough: z = -2.5; smooth: wall; free: bottom surface).
+# The first output row (ramp start, dr^2 ~ 0) is junk and is dropped by the analysis.
+variable        ndw   equal 200
+variable        n1    equal v_nfreq-v_ndw
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nramp)
+compute         vor   all voronoi/atom
+variable        vol   atom c_vor[1]
+fix             ref   poly store/state 0 xu yu zu
+compute         pu    poly property/atom xu yu zu
+variable        dr2   atom (c_pu[1]-f_ref[1])^2+(c_pu[2]-f_ref[2])^2+(c_pu[3]-f_ref[3])^2
+compute         bins  poly chunk/atom bin/1d z lower 0.5 units box
+fix             prof  poly ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_vol v_dr2 ave one file data/prof_site_${out}.dat
+fix             1 poly nvt temp ${Thi} ${Tlo} 0.5
+variable        w loop ${nwin}
+label           win
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   poly store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w
+jump            SELF win
+write_data      data/glass_site_${out}.data

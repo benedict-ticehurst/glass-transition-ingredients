@@ -1,0 +1,89 @@
+# Phase 22: cool a film on the GRAFTING substrate (in.graft_setup), optionally with an anneal at Ta.
+# Same protocol as Phase 21's plain rough cooling (relax 500 tau at T = 1, cool at q to Tlo), plus:
+#  - grafting is on from the start of the relax. Probability per check (every nev steps, per site-bead pair within 1.3):
+#      p(T) = min(1, p1 * exp(-Ea*(1/T - 1)))   (activated: Ea = 0 -> constant)
+#    T = the thermostat target at the middle of each dT = 0.01 window (fix redefined each window).
+#  - per 0.5-sigma bin: density and Debye-Waller <u^2> over 1 tau (Phase 13 probe, without Voronoi).
+#  - ta > 0: anneal at Ta for ta tau between part 1 (Thi -> Ta) and part 2 (Ta -> Tlo).
+# Files: data/cool_${lbl}_1.dat, _2.dat (cols: step T h A V Ead nL ngrafts), data/prof_${lbl}_1/_2.dat,
+#        data/anneal_${lbl}.dat (step T h nL ngrafts, every 20 tau), data/glass_${lbl}.data
+variable        src   index none
+variable        lbl   index test
+variable        nsite index 256
+variable        p1    index 1.0
+variable        Ea    index 0.0
+variable        nev   index 100
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        Thi   index 1.0
+variable        Ta    index 0.52
+variable        ta    index 0
+variable        Tlo   index 0.2
+variable        nrel  index 100000
+variable        dt    equal 0.005
+include         in.graft_setup
+
+variable        px    equal v_p1*exp(-v_Ea*(1.0/v_Tw-1.0))
+variable        pT    equal v_px*(v_px<1.0)+(v_px>=1.0)
+# ---- relax at T = 1 (grafting on) ----
+variable        Tw    equal v_Thi
+velocity        poly create ${Thi} ${seed} dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+fix             gr all bond/create ${nev} 3 1 1.3 2 iparam 1 3 jparam 3 4 prob ${pT} ${seed}
+print           "PHASE22: ${lbl}: relax, p = ${pT}"
+run             ${nrel}
+
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        nw1   equal round((v_Thi-v_Ta)/0.01)
+variable        nw2   equal round((v_Ta-v_Tlo)/0.01)
+variable        na    equal round(v_ta/v_dt)
+variable        ndw   equal 200
+variable        n1    equal v_nfreq-v_ndw
+compute         pu    poly property/atom xu yu zu
+compute         bins  poly chunk/atom bin/1d z lower 0.5 units box
+# ---- part 1: Thi -> Ta ----
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead v_nL v_ng file data/cool_${lbl}_1.dat
+fix             ref   poly store/state 0 xu yu zu
+variable        dr2   atom (c_pu[1]-f_ref[1])^2+(c_pu[2]-f_ref[2])^2+(c_pu[3]-f_ref[3])^2
+fix             prof  poly ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_dr2 ave one file data/prof_${lbl}_1.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nw1*v_nfreq)
+fix             1 poly nvt temp ${Thi} ${Ta} 0.5
+variable        w loop ${nw1}
+label           win1
+variable        Tw    equal v_Thi-(v_w-0.5)*0.01
+fix             gr all bond/create ${nev} 3 1 1.3 2 iparam 1 3 jparam 3 4 prob ${pT} $(v_seed+v_w)
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   poly store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w
+jump            SELF win1
+unfix           prof
+unfix           avg
+# ---- anneal at Ta ----
+variable        Tw    equal v_Ta
+fix             gr all bond/create ${nev} 3 1 1.3 2 iparam 1 3 jparam 3 4 prob ${pT} $(v_seed+777)
+fix             1 poly nvt temp ${Ta} ${Ta} 0.5
+fix             ann all ave/time 10 400 4000 v_Tc v_h v_nL v_ng file data/anneal_${lbl}.dat
+print           "PHASE22: ${lbl}: anneal ${na} steps at ${Ta}, p = ${pT}"
+run             ${na}
+unfix           ann
+# ---- part 2: Ta -> Tlo ----
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead v_nL v_ng file data/cool_${lbl}_2.dat
+fix             ref   poly store/state 0 xu yu zu
+fix             prof  poly ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_dr2 ave one file data/prof_${lbl}_2.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nw2*v_nfreq)
+fix             1 poly nvt temp ${Ta} ${Tlo} 0.5
+variable        w2 loop ${nw2}
+label           win2
+variable        Tw    equal v_Ta-(v_w2-0.5)*0.01
+fix             gr all bond/create ${nev} 3 1 1.3 2 iparam 1 3 jparam 3 4 prob ${pT} $(v_seed+1000+v_w2)
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   poly store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w2
+jump            SELF win2
+write_data      data/glass_${lbl}.data

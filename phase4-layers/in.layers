@@ -1,0 +1,68 @@
+# Phase 4: isothermal dynamics of a free-standing film (or bulk reference) at temperature T.
+# Writes log-spaced dumps (unwrapped coords) for NBLK independent time origins.
+#
+# Film: lmp -in in.layers -var sys film -var src ../phase3-films/data/equil_h20_s1.data \
+#           -var T 0.55 -var neq 100000 -var nblk 100000 -var tag h20_s1_T0.55
+# Bulk: lmp -in in.layers -var sys bulk -var src ../phase1-bulk-melt/data/equil_N50.data \
+#           -var T 0.55 -var neq 100000 -var nblk 100000 -var tag bulk_T0.55
+#
+# Film: walls removed, attraction on, fixed area (NVT), z shrink-wrapped (same as Phase 3).
+# Bulk: NPT at P = 0.
+
+variable        sys    index film
+variable        src    index ../phase3-films/data/equil_h20_s1.data
+variable        T      index 0.55
+variable        neq    index 100000
+variable        nblk   index 100000
+variable        nblocks index 4
+variable        tag    index test
+variable        seed   index 31415
+
+units           lj
+atom_style      bond
+if "${sys} == film" then "boundary p p f" else "boundary p p p"
+pair_style      lj/cut 2.5
+pair_modify     shift yes
+bond_style      fene
+special_bonds   fene
+read_data       ${src}
+pair_coeff      * * 1.0 1.0 2.5
+bond_coeff      1 30.0 1.5 1.0 1.0
+if "${sys} == film" then "change_box all boundary p p s"
+
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+comm_modify     cutoff 3.0
+timestep        0.005
+thermo_style    custom step temp press pzz lz density pe
+thermo          10000
+thermo_modify   flush yes
+
+# ---- 1. Relax at T = 1, then quench to T over 20k steps (100 tau) ----
+velocity        all create 1.0 ${seed} dist gaussian
+if "${sys} == film" then "fix 1 all nvt temp 1.0 1.0 0.5" &
+  else "fix 1 all npt temp 1.0 1.0 0.5 iso 0.0 0.0 5.0"
+run             50000
+if "${sys} == film" then "fix 1 all nvt temp 1.0 ${T} 0.5" &
+  else "fix 1 all npt temp 1.0 ${T} 0.5 iso 0.0 0.0 5.0"
+run             20000
+
+# ---- 2. Equilibrate at T ----
+if "${sys} == film" then "fix 1 all nvt temp ${T} ${T} 0.5" &
+  else "fix 1 all npt temp ${T} ${T} 0.5 iso 0.0 0.0 5.0"
+run             ${neq}
+
+# ---- 3. Production: NBLK blocks, each with its own log-spaced dump ----
+# frames at 0, 100, 200, ... 900, 1000, 2000, ... (steps since block start)
+variable        b loop ${nblocks}
+label           block
+reset_timestep  0
+variable        every equal logfreq(100,9,10)
+dump            d all custom 100 dumps/${tag}_b${b}.lammpstrj id xu yu zu
+dump_modify     d sort id every v_every first yes
+run             ${nblk}
+undump          d
+next            b
+jump            SELF block
+
+write_data      data/final_${tag}.data

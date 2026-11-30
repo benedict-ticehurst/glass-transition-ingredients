@@ -1,0 +1,87 @@
+# Phase 25: ADD, DON'T CONVERT. A film whose MOBILE part has exactly the mass of a Phase 21 h = 6 film (4600 beads)
+# sits on a frozen layer of its own polymer: after the T = 1 relax, the lowest nfrz polymer beads (by z) are frozen
+# (type 3, never integrated, LJ with the polymer). The frozen height d is found by bisection so that exactly nfrz
+# beads lie below it. Then the mobile beads are cooled at q to 0.2 as in Phase 23 (DWF profile kept).
+# Usage: lmp -in in.under_cool -var tag h9.5_s1 -var nfrz 2650 -var seed 11111
+# Files: data/cool_${out}.dat (step T_mob h_mob h_all A E_ad), data/prof_${out}.dat, data/glass_${out}.data
+variable        tag   index h9.5_s1
+variable        nfrz  index 2650
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        src   index data/equil_${tag}.data
+variable        nrel  index 100000
+variable        Thi   equal 1.0
+variable        Tlo   equal 0.2
+variable        dt    equal 0.005
+variable        out   index ${tag}_under
+include         in.rough_setup
+
+# ---- 1. relax at T = 1 (fixed area, substrate on), as Phase 21 ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+run             ${nrel}
+
+# ---- 2. find d with exactly nfrz polymer beads below it (bisection), freeze z < d ----
+variable        a  equal 0.0
+variable        b  equal 10.0
+variable        it loop 50
+label           bis
+variable        mm equal $(0.5*(v_a+v_b):%.12f)
+region          rb block INF INF INF INF INF ${mm} units box
+group           gb region rb
+group           gp intersect poly gb
+variable        cnt equal count(gp)
+if "${cnt} > ${nfrz}" then "variable b delete" "variable b equal ${mm}" else "variable a delete" "variable a equal ${mm}"
+group           gp delete
+group           gb delete
+region          rb delete
+variable        mm delete
+variable        cnt delete
+next            it
+jump            SELF bis
+variable        d equal $(v_a:%.12f)
+region          frz block INF INF INF INF INF ${d} units box
+group           frzr region frz
+group           frz intersect poly frzr
+group           mob subtract poly frz
+set             group frz type 3
+velocity        frz set 0 0 0
+neigh_modify    exclude type 2 3 exclude type 3 3
+compute         tm mob temp
+variable        nf equal count(frz)
+print           "PHASE25: ${out}: frozen $(v_nf) beads (z < $(v_d:%.3f)), mobile $(count(mob))"
+compute         z2m  mob reduce ave v_z2
+compute         zmm  mob reduce ave v_zc
+variable        hm   equal sqrt(12*(c_z2m-c_zmm*c_zmm))
+variable        Tc   equal c_tm
+thermo_style    custom step temp pzz v_hm v_h v_Ead pe
+thermo_modify   temp tm flush yes
+unfix           1
+fix             1 mob nvt temp ${Thi} ${Thi} 0.5
+run             2000
+
+# ---- 3. cool mobile beads; DWF profile of mobile beads per 0.5-sigma bin ----
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        nwin  equal round((v_Thi-v_Tlo)/0.01)
+variable        nramp equal v_nwin*v_nfreq
+variable        ndw   equal 200
+variable        n1    equal v_nfreq-v_ndw
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_hm v_h v_A v_Ead file data/cool_${out}.dat
+compute         pu    mob property/atom xu yu zu
+compute         bins  mob chunk/atom bin/1d z lower 0.5 units box
+fix             ref   mob store/state 0 xu yu zu
+variable        dr2   atom (c_pu[1]-f_ref[1])^2+(c_pu[2]-f_ref[2])^2+(c_pu[3]-f_ref[3])^2
+fix             prof  mob ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_dr2 ave one file data/prof_${out}.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nramp)
+fix             1 mob nvt temp ${Thi} ${Tlo} 0.5
+variable        w loop ${nwin}
+label           win
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   mob store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w
+jump            SELF win
+write_data      data/glass_${out}.data

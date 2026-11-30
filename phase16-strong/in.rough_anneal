@@ -1,0 +1,83 @@
+# Phase 16 copy of ../phase14-anneal/in.rough_anneal + a dump of first-layer beads (id mol z, z < 1.35) every 200 tau during the anneal.
+# Phase 14 (anneal): built from ../phase13-local-volume/in.rough_cool; cooling interrupted by an isothermal anneal.
+# Phase 8a: cool a film on the ROUGH substrate (same protocol as phase6-supported/in.supp_cool).
+# Usage: lmp -in in.rough_cool -var tag h10_s1 -var eps 0.78 -var rate 1e-3 -var seed 11111
+variable        tag   index h10_s1
+variable        eps   index 0.78
+variable        rate  index 1e-3
+variable        seed  index 11111
+variable        nrel  index 100000
+variable        src   string ../phase3-films/data/equil_${tag}.data
+variable        Thi   index 1.0
+variable        Ta    index 0.60
+variable        ta    index 4000
+variable        Tlo   index 0.2
+variable        dt    equal 0.005
+variable        out   string ${tag}_e${eps}_r${rate}
+include         in.rough_setup
+
+# ---- 1. relax at T = 1 (fixed area, substrate on) ----
+velocity        poly create ${Thi} ${seed} dist gaussian
+fix             1 poly nvt temp ${Thi} ${Thi} 0.5
+run             ${nrel}
+
+# ---- 2. cool; columns: step T h A V E_ad/area ----
+# ---- Phase 14: cool Thi -> Ta (as Phase 13), anneal at Ta for ta tau, cool Ta -> Tlo (as Phase 13) ----
+# Probes identical to Phase 13 (Voronoi volume + DWF per 0.5-sigma bin, each dT = 0.01 window), written in two
+# parts (_1 above Ta, _2 below). During the anneal: T, h (and for rough: first-layer beads per sigma^2,
+# z < 1.35 above the substrate top) every 20 tau -> data/anneal_LBL.dat.
+variable        lbl   string rough_${out}_a${Ta}_t${ta}
+variable        nrep  equal round(0.01/(v_rate*v_dt*10))
+variable        nfreq equal 10*v_nrep
+variable        nw1   equal round((v_Thi-v_Ta)/0.01)
+variable        nw2   equal round((v_Ta-v_Tlo)/0.01)
+variable        na    equal round(v_ta/v_dt)
+variable        ndw   equal 200
+variable        n1    equal v_nfreq-v_ndw
+print           "PHASE14: ${lbl}: ${nw1} windows to Ta, anneal ${na} steps, ${nw2} windows to Tlo"
+compute         vor   all voronoi/atom
+variable        vol   atom c_vor[1]
+compute         pu    poly property/atom xu yu zu
+compute         bins  poly chunk/atom bin/1d z lower 0.5 units box
+region          lay1 block INF INF INF INF -1.0 1.35 units box
+variable        nL    equal count(poly,lay1)/v_A
+# part 1
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead file data/cool_${lbl}_1.dat
+fix             ref   poly store/state 0 xu yu zu
+variable        dr2   atom (c_pu[1]-f_ref[1])^2+(c_pu[2]-f_ref[2])^2+(c_pu[3]-f_ref[3])^2
+fix             prof  poly ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_vol v_dr2 ave one file data/prof_${lbl}_1.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nw1*v_nfreq)
+fix             1 poly nvt temp ${Thi} ${Ta} 0.5
+variable        w loop ${nw1}
+label           win1
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   poly store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w
+jump            SELF win1
+# anneal
+unfix           prof
+unfix           avg
+fix             1 poly nvt temp ${Ta} ${Ta} 0.5
+fix             ann all ave/time 10 400 4000 v_Tc v_h v_nL file data/anneal_${lbl}.dat
+dump            lay poly custom 40000 dumps/lay_${lbl}.lammpstrj id mol z
+dump_modify     lay thresh z < 1.35 first yes
+run             ${na}
+undump          lay
+unfix           ann
+# part 2
+fix             avg all ave/time 10 ${nrep} ${nfreq} v_Tc v_h v_A v_V v_Ead file data/cool_${lbl}_2.dat
+fix             ref   poly store/state 0 xu yu zu
+fix             prof  poly ave/chunk ${nfreq} 1 ${nfreq} bins density/number v_vol v_dr2 ave one file data/prof_${lbl}_2.dat
+variable        r0    equal $(step)
+variable        r1    equal $(step+v_nw2*v_nfreq)
+fix             1 poly nvt temp ${Ta} ${Tlo} 0.5
+variable        w2 loop ${nw2}
+label           win2
+run             ${n1} start ${r0} stop ${r1}
+fix             ref   poly store/state 0 xu yu zu
+run             ${ndw} start ${r0} stop ${r1}
+next            w2
+jump            SELF win2
+write_data      data/glass_${lbl}.data
