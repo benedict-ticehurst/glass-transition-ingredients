@@ -4,7 +4,7 @@
 #        EPS="1.0" TS="0.55" THREADS=1 JOBS=4 ./run_supp_layers.sh
 #        ./run_supp_layers.sh --dry
 # Run lengths as Phase 4 (>= 10 tau_alpha). T = 0.47 is the long one (~3 h with 2 threads).
-# Bulk reference tau comes from ../phase4-layers (same T, same protocol). Don't start a second copy.
+# Bulk reference tau comes from ../phase04-layers (same T, same protocol). Don't start a second copy.
 
 cd "$(dirname "$0")"
 FILM=${FILM:-h20_s1}
@@ -13,7 +13,7 @@ TS=${TS:-"0.47 0.50 0.55 0.60"}
 THREADS=${THREADS:-2}
 JOBS=${JOBS:-8}
 declare -A NEQ=( [0.60]=20000 [0.55]=40000 [0.50]=100000 [0.47]=300000 )
-src=../phase3-films/data/equil_${FILM}.data
+src=../phase03-films/data/equil_${FILM}.data
 
 jobs() {
   for T in $TS; do

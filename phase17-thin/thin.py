@@ -1,11 +1,11 @@
 """Phase 17: film Tg vs thickness and adsorption strength on the rough substrate, vs free-standing and bulk.
 
 All Tg refitted here with one hinge (grid 0.25-0.75, T <= 0.8) of column 2 (h_eff, or Lz for bulk) vs column 1 (T).
-Sources (q = 1e-3, same seeds 1-6 = films equil_h<H>_s<s> from ../phase3-films):
-  free:  h6/h8/h10 ../phase3-films/data/cool_h<H>_s<s>.dat ; h20 ../phase13-local-volume/data/cool_free_h20_s<s>_r1e-3.dat
-  rough: h6/h8 here (h6 eps 0.78 seeds 1-3: ../phase8-rough) ; h10 ../phase9-crossover (eps 0.78 seeds 1-3: ../phase8-rough)
+Sources (q = 1e-3, same seeds 1-6 = films equil_h<H>_s<s> from ../phase03-films):
+  free:  h6/h8/h10 ../phase03-films/data/cool_h<H>_s<s>.dat ; h20 ../phase13-local-volume/data/cool_free_h20_s<s>_r1e-3.dat
+  rough: h6/h8 here (h6 eps 0.78 seeds 1-3: ../phase08-rough) ; h10 ../phase09-crossover (eps 0.78 seeds 1-3: ../phase08-rough)
          h20: eps 0.78 ../phase13-local-volume (cool_rough_...), eps 1.3/2.0 ../phase16-strong
-  bulk (fixed area): ../phase3-films/data/cool_bulkuni_s*.dat
+  bulk (fixed area): ../phase03-films/data/cool_bulkuni_s*.dat
 Usage: python thin.py
 """
 import glob
@@ -19,7 +19,7 @@ TB_GRID = np.linspace(0.25, 0.75, 501)
 SEEDS = [1, 2, 3, 4, 5, 6]
 HS = [6, 8, 10, 20]
 EPS = ["0.78", "1.3", "2.0"]
-P3, P8, P9, P13, P16 = (f"../{d}/data" for d in ("phase3-films", "phase8-rough", "phase9-crossover", "phase13-local-volume", "phase16-strong"))
+P3, P8, P9, P13, P16 = (f"../{d}/data" for d in ("phase03-films", "phase08-rough", "phase09-crossover", "phase13-local-volume", "phase16-strong"))
 
 
 def hinge(T, y):
@@ -55,7 +55,7 @@ def path(h, sysn, s):
 
 def finished(p):
     g = p.replace("/cool_", "/glass_").replace(".dat", ".data")
-    return os.path.exists(p) and (os.path.exists(g) or "phase3-films" in p and os.path.exists(g.replace("glass_h", "glass_h")))
+    return os.path.exists(p) and (os.path.exists(g) or "phase03-films" in p and os.path.exists(g.replace("glass_h", "glass_h")))
 
 
 bulk = [tg(f)[0] for f in sorted(glob.glob(f"{P3}/cool_bulkuni_s*.dat"))]

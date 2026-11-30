@@ -33,7 +33,7 @@ def snaps(m):
 
 NS = np.unique(np.round(np.logspace(0, np.log10(999), 45)).astype(int))
 NS100 = NS[NS < 100]
-ref, _, _, _, _ = msid("../phase1-bulk-melt/data/equil_N100.data", NS100)
+ref, _, _, _, _ = msid("../phase01-bulk-melt/data/equil_N100.data", NS100)
 say("Phase 37: equilibration check, N = 1000 melts" + ("   [SMOKE]" if SMOKE else ""))
 say("reference: Phase 1 N = 100 melt, MSID at n = 5, 20, 50: " + ", ".join(f"{ref[np.argmin(abs(NS100 - n))]:.3f}" for n in (5, 20, 50)))
 

@@ -1,6 +1,6 @@
 """Build a Kremer-Grest polymer film (slab) as a LAMMPS data file.
 
-Same chain statistics as phase1-bulk-melt/build_melt.py, but chains are grown
+Same chain statistics as phase01-bulk-melt/build_melt.py, but chains are grown
 inside a slab z in [1, h+1] (box z in [0, h+2]). Any step that would leave the
 slab is mirrored back in, which keeps every bond length exact.
 The box is periodic in x, y; z is closed by walls in in.film_equil.

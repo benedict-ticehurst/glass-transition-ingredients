@@ -2,10 +2,10 @@
 
 Beads are binned by their height z above the substrate (the wall is at z = 0) at
 the start of each block, in 1.5 sigma layers. Per layer: in-plane Fs(q = 7, t) and
-tau_alpha (Fs = 1/e), averaged over 4 blocks, exactly as in phase4-layers/layers.py.
+tau_alpha (Fs = 1/e), averaged over 4 blocks, exactly as in phase04-layers/layers.py.
 
-Bulk tau_alpha at the same T is taken from ../phase4-layers/layers_summary.csv.
-The free-standing h20_s1 profile at the same T is recomputed from ../phase4-layers/dumps
+Bulk tau_alpha at the same T is taken from ../phase04-layers/layers_summary.csv.
+The free-standing h20_s1 profile at the same T is recomputed from ../phase04-layers/dumps
 (binned by depth below the nearest surface) for comparison.
 
 Reported per (eps_w, T):
@@ -94,7 +94,7 @@ args = ap.parse_args()
 
 # ---- bulk reference ----
 bulk_tau = {}
-for line in open("../phase4-layers/layers_summary.csv").readlines()[1:]:
+for line in open("../phase04-layers/layers_summary.csv").readlines()[1:]:
     p = line.strip().split(",")
     bulk_tau[float(p[1])] = float(p[-1])
 
@@ -118,7 +118,7 @@ for tag, files in sorted(runs.items()):
 
 free = {}
 for T in sorted({T for _, T in res}):
-    fl = sorted(glob.glob(f"../phase4-layers/dumps/h20_s1_T{T:.2f}_b*.lammpstrj"))
+    fl = sorted(glob.glob(f"../phase04-layers/dumps/h20_s1_T{T:.2f}_b*.lammpstrj"))
     if fl:
         free[T] = profile(fl, "depth")
 

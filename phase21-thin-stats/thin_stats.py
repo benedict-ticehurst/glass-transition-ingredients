@@ -1,7 +1,7 @@
 """Phase 21: h = 6 film Tg with 30 seeds per system, graded against the README predictions.
 
 Systems: free-standing, plain rough eps 0.78, sites eps 3.0 / 6.0 (Phase 20 substrate). Bulk: fixed-area, 18 seeds.
-Seeds 1-6: free ../phase3-films, plain ../phase8-rough (1-3) and ../phase17-thin (4-6), sites ../phase20-sites, bulk ../phase3-films.
+Seeds 1-6: free ../phase03-films, plain ../phase08-rough (1-3) and ../phase17-thin (4-6), sites ../phase20-sites, bulk ../phase03-films.
 Seeds 7-30 (bulk 7-18): ./data.
 Primary: per-seed hinge Tg (grid 0.25-0.75, T <= 0.8), mean ± sem, 95 % t-interval; paired differences by seed.
 Secondary: pooled-curve fit (each seed's h(T) normalised at T = 0.79, averaged, one hinge), 95 % bootstrap interval over seeds.
@@ -36,11 +36,11 @@ def hinge(T, y, grid=TB_GRID):
 
 def path(x, s):
     if x == "bulk":
-        return f"../phase3-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"data/cool_bulkuni_s{s}.dat"
+        return f"../phase03-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"data/cool_bulkuni_s{s}.dat"
     if x == "free":
-        return f"../phase3-films/data/cool_h6_s{s}.dat" if s <= 6 else f"data/cool_h6_s{s}.dat"
+        return f"../phase03-films/data/cool_h6_s{s}.dat" if s <= 6 else f"data/cool_h6_s{s}.dat"
     if x == "0.78":
-        return (f"../phase8-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 3 else f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat"
+        return (f"../phase08-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 3 else f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat"
                 if s <= 6 else f"data/cool_h6_s{s}_e0.78_r1e-3.dat")
     return (f"../phase20-sites/data/cool_site_h6_s{s}_es{x}_r1e-3.dat" if s <= 6 else f"data/cool_site_h6_s{s}_es{x}_r1e-3.dat")
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Phase 20: specific strong sites on the rough substrate. Background eps_ps 0.78; 64 of 512 top-layer atoms are sites
-# with eps_site = 3.0 or 6.0. N = 50 films from ../phase3-films (h = 20 and h = 6), seeds 1-6.
+# with eps_site = 3.0 or 6.0. N = 50 films from ../phase03-films (h = 20 and h = 6), seeds 1-6.
 # Per (eps_site, seed), h = 20:  ann = cool with anneal at Ta = 0.52 for 4000 tau (+ first-layer dumps) -> cycle to Tr 0.80
 #                                ref = plain cooling with probes                                         -> cycle to Tr 0.80
 # Per (eps_site, seed), h = 6:   plain cooling (film Tg of a thin film).   36 jobs.

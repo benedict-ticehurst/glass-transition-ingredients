@@ -6,7 +6,7 @@
 #   rates: q = 1e-4, 3e-4, 1e-3, 3e-3 (longest first). 240 jobs, ~6 h. Don't start a second copy (pgrep -c -x lmp).
 cd "$(dirname "$0")"
 JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"; K="-var dt 0.01 -var skin 0.5 -var nev 50"
-h6src() { [ $1 -le 6 ] && echo ../phase3-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
+h6src() { [ $1 -le 6 ] && echo ../phase03-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
 jobs() {
   for R in 1e-4 3e-4 1e-3 3e-3; do
     for m in $(seq 1 12); do [ -s data/glass_bulk_m${m}_r$R.data ] || echo "cd $PWD && $L -in in.bulk_uniaxial -var seed 1 -var rate $R -var dt 0.01 -var src ../phase29-bulkmelts/data/equil_m$m.data -var out bulk_m${m}_r$R -log logs/log.bulk_m${m}_r$R -screen none"; done

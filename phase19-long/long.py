@@ -2,7 +2,7 @@
 
 0. equilibration: mean-square internal distances <R^2(n)>/n of the N = 200 films and melt (dumps every 6000 tau),
    drift between the first and second half of the run, plateau vs the Phase 1 N = 100 melt
-1. bulk: fixed-area bulk Tg (hinge of Lz, T <= 0.8), N = 200 here vs N = 50 (../phase3-films)
+1. bulk: fixed-area bulk Tg (hinge of Lz, T <= 0.8), N = 200 here vs N = 50 (../phase03-films)
 2. plain cooling (free, rough 0.78, rough 2.0): film Tg, local Tg (Voronoi v, DWF u) in B1 / interior / T1
 3. residence during the anneal at 0.52 (first-layer dumps), beads and chains
 4. anneal excess n1p at 0.47 (ann - ref), and its survival through the Tr = 0.80 cycle (n1 at 0.47, ann - ref)
@@ -24,7 +24,7 @@ exec(src[src.index("TB_GRID = "):src.index("ref, ann, traces = {}")])   # hinge,
 os.chdir(HERE)
 SEEDS = [1, 2, 3, 4, 5, 6]
 SYSS = ["free", "0.78", "2.0"]
-P3, P13, P14, P15, P16 = (f"../{d}/data" for d in ("phase3-films", "phase13-local-volume", "phase14-anneal",
+P3, P13, P14, P15, P16 = (f"../{d}/data" for d in ("phase03-films", "phase13-local-volume", "phase14-anneal",
                                                     "phase15-reheat", "phase16-strong"))
 ok = lambda *p: all(os.path.exists(x) for x in p)
 
@@ -78,7 +78,7 @@ for path in sorted(glob.glob("dumps/equil_*.lammpstrj")):
     if len(fr) >= 4:
         EQ[os.path.basename(path)[6:-10]] = fr
 ref100 = None
-p100 = "../phase1-bulk-melt/dumps/equil_N100_part2.lammpstrj"
+p100 = "../phase01-bulk-melt/dumps/equil_N100_part2.lammpstrj"
 if ok(p100):
     *_, (st, d) = frames(p100)
     ref100 = msid(d, 100)

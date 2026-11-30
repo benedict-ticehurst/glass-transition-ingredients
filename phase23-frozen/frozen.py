@@ -106,7 +106,7 @@ def tether(o):
 
 TG, CUR, LOC, TE = {}, {}, {}, {}
 for s in range(1, 19):
-    p = f"../phase3-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}/data/cool_bulkuni_s{s}.dat"
+    p = f"../phase03-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}/data/cool_bulkuni_s{s}.dat"
     TG["bulk", s], CUR["bulk", s] = curve(np.loadtxt(p, comments="#", ndmin=2))
 for d in DS:
     for s in SEEDS:

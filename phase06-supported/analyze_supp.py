@@ -2,8 +2,8 @@
 
 Tg from the same hinge fit of h_eff(T), T <= 0.8, as Phase 3.
 References (same protocol, same rate q = 1e-3):
-  - bulk at fixed area (../phase3-films/data/cool_bulkuni_s*.dat)   -> Tg_bulk
-  - free-standing films (../phase3-films/data/cool_h*_s*.dat)        -> two free surfaces
+  - bulk at fixed area (../phase03-films/data/cool_bulkuni_s*.dat)   -> Tg_bulk
+  - free-standing films (../phase03-films/data/cool_h*_s*.dat)        -> two free surfaces
 Simple layer picture: dTg is proportional to (number of free surfaces) / h,
 so a supported film on a *neutral* substrate should have about half the
 free-standing dTg at the same h. An attractive substrate pushes Tg up.
@@ -58,12 +58,12 @@ def msem(v):
 
 
 # ---- references ----
-bulk = [load(f)[0] for f in glob.glob("../phase3-films/data/cool_bulkuni_s*.dat") if load(f)]
+bulk = [load(f)[0] for f in glob.glob("../phase03-films/data/cool_bulkuni_s*.dat") if load(f)]
 tg_b, tg_b_se = msem(bulk)
 print(f"Bulk, fixed area (Phase 3 control, {len(bulk)} seeds): Tg = {tg_b:.3f} ± {tg_b_se:.3f}")
 
 free = defaultdict(list)
-for f in glob.glob("../phase3-films/data/cool_h*_s*.dat"):
+for f in glob.glob("../phase03-films/data/cool_h*_s*.dat"):
     r = load(f)
     if r:
         free[int(re.search(r"cool_h(\d+)_", f).group(1))].append(r[:2])

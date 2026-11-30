@@ -1,7 +1,7 @@
 #!/bin/bash
 # Phase 11: replicate Phase 10 (layer-resolved Tg) with NEW seeds 4-9 at h = 20.
 #   stage 1: build + equilibrate the films with the exact Phase 3 recipe
-#            (files go to ../phase3-films/data/equil_h20_s<seed>.data, usable by every phase)
+#            (files go to ../phase03-films/data/equil_h20_s<seed>.data, usable by every phase)
 #   stage 2: the 4 Phase 10 cooling runs per seed (free / smooth 2.0 / rough 0.78 / rough 0.235)
 #            via ../phase10-local-tg/run_local.sh (outputs land in phase10-local-tg/)
 # Usage: ./run_more_seeds.sh            SEEDS="4 5" ./run_more_seeds.sh
@@ -10,7 +10,7 @@
 cd "$(dirname "$0")"
 SEEDS=${SEEDS:-"4 5 6 7 8 9"}
 H=20
-P3=$(cd ../phase3-films && pwd)
+P3=$(cd ../phase03-films && pwd)
 for s in $SEEDS; do
   tag=h${H}_s$s
   [ -s $P3/data/equil_$tag.data ] && { echo "skip equil $tag" >&2; continue; }

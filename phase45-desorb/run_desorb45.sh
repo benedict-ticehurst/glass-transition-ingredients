@@ -6,7 +6,7 @@
 # Don't start a second copy (pgrep -c -x lmp).
 cd "$(dirname "$0")"
 JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"
-src() { [ $1 -le 6 ] && echo ../phase3-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
+src() { [ $1 -le 6 ] && echo ../phase03-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
 jobs() {
   for ta in 4000 0; do for e in 0.78 1.0; do for s in $(seq 1 16); do
     o=h6_s${s}_e${e}_t$ta; c="cd $PWD"

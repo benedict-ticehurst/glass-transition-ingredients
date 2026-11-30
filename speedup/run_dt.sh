@@ -8,7 +8,7 @@ JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"; SKIN=${SKIN:-0.3}; NEV=${NEV:-10}
 echo "dt check start $(date): skin $SKIN nev $NEV" >> logs/run_dt.out
 jobs() {
   for s in $(seq 1 24); do
-    [ $s -le 6 ] && src=../phase3-films/data/equil_h6_s$s.data || src=../phase21-thin-stats/data/equil_h6_s$s.data
+    [ $s -le 6 ] && src=../phase03-films/data/equil_h6_s$s.data || src=../phase21-thin-stats/data/equil_h6_s$s.data
     [ -s data/glass_dt01_h6_s${s}_e1.3_r1e-3.data ] || echo "cd $PWD && $L -in in.rough_cool -var tag dt01_h6_s$s -var src $src -var eps 1.3 -var rate 1e-3 -var seed $((11111*s)) -var dt 0.01 -var skin $SKIN -var nev $NEV -var lay 0 -log logs/log.dt01_h6_s$s -screen none"
   done
   for m in $(seq 1 16); do

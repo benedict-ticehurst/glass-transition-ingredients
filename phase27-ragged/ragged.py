@@ -28,7 +28,7 @@ ARMS = {"plain": range(1, 49), "under": range(1, 49), "bulk": range(1, 19)}
 def name(x, s):
     return {"plain": f"h4_s{s}_e0.78_r1e-3", "under": f"h9.5_s{s}_m3050", "bulk": f"bulkuni_s{s}"}[x]
 def orig(x, s):
-    if x == "bulk": return f"../phase3-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"../phase21-thin-stats/data/cool_bulkuni_s{s}.dat"
+    if x == "bulk": return f"../phase03-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"../phase21-thin-stats/data/cool_bulkuni_s{s}.dat"
     return f"../phase26-thinner/data/cool_{name(x, s)}.dat"
 COLX = {"plain": 2, "under": 2, "bulk": 2}       # thickness / Lz
 COLE = {"plain": 6, "under": 6, "bulk": 5}       # PE per bead

@@ -1,6 +1,6 @@
 """Phase 8b: layer-resolved relaxation across a film on the ROUGH (frozen FCC) substrate.
 
-Same analysis as ../phase7-substrate-layers/supp_layers.py (copied), plus an overlay of the
+Same analysis as ../phase07-substrate-layers/supp_layers.py (copied), plus an overlay of the
 matched SMOOTH-wall profile from Phase 7 (same adsorption energy per area at T = 1):
     rough eps_ps = 0.235  <->  smooth eps_w = 0.5
     rough eps_ps = 0.78   <->  smooth eps_w = 2.0
@@ -88,7 +88,7 @@ args = ap.parse_args()
 
 # ---- bulk reference ----
 bulk_tau = {}
-for line in open("../phase4-layers/layers_summary.csv").readlines()[1:]:
+for line in open("../phase04-layers/layers_summary.csv").readlines()[1:]:
     p = line.strip().split(",")
     bulk_tau[float(p[1])] = float(p[-1])
 
@@ -114,13 +114,13 @@ MATCH = {0.235: 0.5, 0.78: 2.0}
 smooth = {}
 for (e, T) in res:
     es = MATCH.get(e)
-    fl = sorted(glob.glob(f"../phase7-substrate-layers/dumps/h20_s1_e{es}_T{T:.2f}_b*.lammpstrj")) if es else []
+    fl = sorted(glob.glob(f"../phase07-substrate-layers/dumps/h20_s1_e{es}_T{T:.2f}_b*.lammpstrj")) if es else []
     if fl:
         smooth[(e, T)] = profile(fl, "height")
 
 free = {}
 for T in sorted({T for _, T in res}):
-    fl = sorted(glob.glob(f"../phase4-layers/dumps/h20_s1_T{T:.2f}_b*.lammpstrj"))
+    fl = sorted(glob.glob(f"../phase04-layers/dumps/h20_s1_T{T:.2f}_b*.lammpstrj"))
     if fl:
         free[T] = profile(fl, "depth")
 

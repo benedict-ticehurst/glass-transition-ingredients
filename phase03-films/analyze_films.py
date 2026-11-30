@@ -31,7 +31,7 @@ def hinge_fit(T, y):
 
 
 # ---- bulk reference (Phase 2, N = 50) ----
-bulk = np.loadtxt("../phase2-bulk-tg/tg_vs_N.csv", delimiter=",", skiprows=1,
+bulk = np.loadtxt("../phase02-bulk-tg/tg_vs_N.csv", delimiter=",", skiprows=1,
                   usecols=(0, 3))
 b50 = bulk[bulk[:, 0] == 50, 1]
 tg_bulk, tg_bulk_se = b50.mean(), b50.std(ddof=1) / np.sqrt(len(b50))

@@ -1,5 +1,5 @@
 """Phase 29 equilibration check of the 16 new melts, against the Phase 1 N = 50 melt (the old bulk reference).
-Same statistics as ../phase1-bulk-melt/msid.py: mid-n MSID (N/4 <= n <= N/2) per frame, drift = 2nd-half mean minus
+Same statistics as ../phase01-bulk-melt/msid.py: mid-n MSID (N/4 <= n <= N/2) per frame, drift = 2nd-half mean minus
 1st-half mean (frame 0 excluded), err = chain-to-chain sd / sqrt(chains). Also <Ree^2>/(N-1) of the final frame.
 Usage: python msid_check.py"""
 import glob, os, re
@@ -24,7 +24,7 @@ def stats_of(path):
         ree = np.mean(np.sum((r[:, -1] - r[:, 0]) ** 2, axis=1)) / (N - 1)
     mid = np.array(mid); h = len(mid) // 2
     return mid[1:h].mean(), mid[h:].mean(), np.mean(err), ree, len(mid)
-rows = [("phase1 N50 (old reference)", "../phase1-bulk-melt/dumps/equil_N50.lammpstrj")] + \
+rows = [("phase1 N50 (old reference)", "../phase01-bulk-melt/dumps/equil_N50.lammpstrj")] + \
        [(f"m{m}", f"dumps/equil_m{m}.lammpstrj") for m in range(1, 17)]
 print(f"{'melt':28s} {'mid-n 1st':>9} {'2nd':>7} {'err':>6} {'drift/err':>9} {'Ree2/(N-1)':>10} frames  verdict")
 OUT = []

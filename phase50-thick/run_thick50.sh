@@ -11,10 +11,10 @@ JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"; K="-var dt 0.01 -var skin 0.5 -var 
 cool() {  # tag src rate seed
   [ -s data/glass_$1_e1.3_r$3.data ] || echo "$L -in in.rough_cool -var tag $1 -var src $2 -var eps 1.3 -var rate $3 -var seed $4 $K -log logs/log.$1_r$3 -screen none"; }
 build() { # tag H buildseed langevinseed
-  [ -s data/equil_$1.data ] || echo "{ [ -s data/film_$1.data ] || python ../phase3-films/build_film.py --h $2 --Lxy 30 --seed $3 -o data/film_$1.data > /dev/null; } && $L -in ../phase3-films/in.film_equil -var tag $1 -var seed $4 -var nsteps 500000 -log logs/log.equil_$1 -screen none"; }
+  [ -s data/equil_$1.data ] || echo "{ [ -s data/film_$1.data ] || python ../phase03-films/build_film.py --h $2 --Lxy 30 --seed $3 -o data/film_$1.data > /dev/null; } && $L -in ../phase03-films/in.film_equil -var tag $1 -var seed $4 -var nsteps 500000 -log logs/log.equil_$1 -screen none"; }
 waitfor() { echo "until grep -q 'Total wall time' logs/log.equil_$1 2>/dev/null || [ -s data/equil_$1.data -a ! -e logs/log.equil_$1 ]; do sleep 120; done"; }
 chain() { local a=() x; for x in "$@"; do [ -n "$x" ] && a+=("$x"); done; [ ${#a[@]} -gt 0 ] && { local IFS='&'; echo "cd $PWD && $(printf '%s && ' "${a[@]}" | sed 's/ && $//')"; }; }
-h10src() { [ $1 -le 6 ] && echo ../phase3-films/data/equil_h10_s$1.data || echo ../phase23-frozen/data/equil_h10_s$1.data; }
+h10src() { [ $1 -le 6 ] && echo ../phase03-films/data/equil_h10_s$1.data || echo ../phase23-frozen/data/equil_h10_s$1.data; }
 jobs() {
   for s in $(seq 1 6); do t=h80_s$s; chain "$(build $t 80 $((80000+s)) $((7000+s)))" "$(cool $t data/equil_$t.data 1e-4 $((11111*s)))"; done
   for s in $(seq 1 8); do t=h40_s$s; chain "$(build $t 40 $((40000+s)) $((7100+s)))" "$(cool $t data/equil_$t.data 1e-4 $((11111*s)))"; done

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Phase 10: re-run the h = 20 cooling runs (q = 1e-3) with a z dump, for layer-resolved Tg.
-#   free    : free-standing film     (in.free_cool   = phase5-rate/in.film_cool + dump)
-#   smooth  : smooth wall eps_w 2.0  (in.smooth_cool = phase6-supported/in.supp_cool + dump)
-#   rough   : rough eps_ps 0.78, 0.235 (in.rough_cool = phase8-rough/in.rough_cool + dump)
+#   free    : free-standing film     (in.free_cool   = phase05-rate/in.film_cool + dump)
+#   smooth  : smooth wall eps_w 2.0  (in.smooth_cool = phase06-supported/in.supp_cool + dump)
+#   rough   : rough eps_ps 0.78, 0.235 (in.rough_cool = phase08-rough/in.rough_cool + dump)
 # Same seeds as the originals, so the global Tg must reproduce Phases 3/6/8 (built-in check).
 # Usage: ./run_local.sh | ./run_local.sh --dry | H=30 ./run_local.sh
 # Cost: ~25-40 min per job on 1 core; dumps ~80 MB each. Don't start a second copy while one runs.

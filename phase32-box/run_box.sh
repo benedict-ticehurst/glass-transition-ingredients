@@ -7,8 +7,8 @@
 cd "$(dirname "$0")"
 JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"
 stage1() {
-  for s in $(seq 1 8);  do t=L60_h6_s$s; [ -s data/equil_$t.data ] || echo "cd $PWD && { [ -s data/film_$t.data ] || python ../phase3-films/build_film.py --h 6 --Lxy 60 --seed $((6000+s)) -o data/film_$t.data > /dev/null; } && $L -in in.film_equil -var tag $t -var seed $((5928+s)) -var nsteps 500000 -log logs/log.equil_$t -screen none"; done
-  for s in $(seq 1 12); do t=L60_h4_s$s; [ -s data/equil_$t.data ] || echo "cd $PWD && { [ -s data/film_$t.data ] || python ../phase3-films/build_film.py --h 4 --Lxy 60 --seed $((4000+s)) -o data/film_$t.data > /dev/null; } && $L -in in.film_equil -var tag $t -var seed $((5928+s)) -var nsteps 500000 -log logs/log.equil_$t -screen none"; done
+  for s in $(seq 1 8);  do t=L60_h6_s$s; [ -s data/equil_$t.data ] || echo "cd $PWD && { [ -s data/film_$t.data ] || python ../phase03-films/build_film.py --h 6 --Lxy 60 --seed $((6000+s)) -o data/film_$t.data > /dev/null; } && $L -in in.film_equil -var tag $t -var seed $((5928+s)) -var nsteps 500000 -log logs/log.equil_$t -screen none"; done
+  for s in $(seq 1 12); do t=L60_h4_s$s; [ -s data/equil_$t.data ] || echo "cd $PWD && { [ -s data/film_$t.data ] || python ../phase03-films/build_film.py --h 4 --Lxy 60 --seed $((4000+s)) -o data/film_$t.data > /dev/null; } && $L -in in.film_equil -var tag $t -var seed $((5928+s)) -var nsteps 500000 -log logs/log.equil_$t -screen none"; done
 }
 stage2() {
   for s in $(seq 1 8); do t=L60_h6_s$s

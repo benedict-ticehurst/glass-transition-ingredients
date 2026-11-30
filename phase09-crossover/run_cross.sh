@@ -1,8 +1,8 @@
 #!/bin/bash
 # Phase 9: Tg of h = 10 films on the ROUGH substrate vs adsorption strength eps_ps.
-# Inputs are copies of phase8-rough (in.rough_setup, in.rough_cool), q = 1e-3.
+# Inputs are copies of phase08-rough (in.rough_setup, in.rough_cool), q = 1e-3.
 #   new strengths eps_ps = 1.0 1.3 1.6 2.0, seeds 1-6
-#   + seeds 4-6 at eps_ps = 0.235 and 0.78 (seeds 1-3 are in ../phase8-rough)
+#   + seeds 4-6 at eps_ps = 0.235 and 0.78 (seeds 1-3 are in ../phase08-rough)
 # Usage: ./run_cross.sh | ./run_cross.sh --dry | JOBS=8 ./run_cross.sh
 # Cost: ~15-25 min per job on 1 core. Don't start a second copy while one runs.
 cd "$(dirname "$0")"

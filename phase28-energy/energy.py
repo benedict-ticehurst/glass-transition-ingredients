@@ -57,15 +57,15 @@ def fname(arm, h, s):
 def original(arm, h, s):
     if arm == "rough":
         if h == "h6":
-            return (f"../phase8-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 3 else f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 6
+            return (f"../phase08-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 3 else f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 6
                     else f"../phase21-thin-stats/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 30 else f"../phase25-under/data/cool_h6_s{s}_e0.78_r1e-3.dat")
-        if h == "h10": return f"../phase8-rough/data/cool_h10_s{s}_e0.78_r1e-3.dat"
+        if h == "h10": return f"../phase08-rough/data/cool_h10_s{s}_e0.78_r1e-3.dat"
         return None
     if arm == "free":
         if h == "h6": return f"../phase21-thin-stats/data/cool_h6_s{s}.dat"
-        return f"../phase3-films/data/cool_{h}_s{s}.dat"
+        return f"../phase03-films/data/cool_{h}_s{s}.dat"
     if arm == "under": return f"../phase25-under/data/cool_h9.5_s{s}_under.dat"
-    return f"../phase3-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"../phase21-thin-stats/data/cool_bulkuni_s{s}.dat"
+    return f"../phase03-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"../phase21-thin-stats/data/cool_bulkuni_s{s}.dat"
 ARMS = {("free", "h20"): range(1, 10), ("rough", "h20"): range(1, 10), ("free", "h10"): range(1, 13), ("rough", "h10"): range(1, 13),
         ("free", "h6"): range(7, 31), ("rough", "h6"): range(1, 49), ("under", "h6"): range(1, 49), ("bulk", "-"): range(1, 19)}
 RAW, REP = {}, {}

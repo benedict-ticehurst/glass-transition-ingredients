@@ -2,7 +2,7 @@
 
 Tg from the same hinge fit (T <= 0.8) of a length vs T for every run:
   films: h_eff(T)        bulk control (fixed area): Lz(T)
-q = 1e-3 data come from ../phase3-films, other rates from data/ here.
+q = 1e-3 data come from ../phase03-films, other rates from data/ here.
 
 Outputs: table of Tg(h, q) and dTg = Tg_film - Tg_bulk(q), figures/rate.png
 """
@@ -44,12 +44,12 @@ for f in glob.glob("data/cool_*_r*.dat"):
     t = tg_of(f)
     if t is not None:
         tg[(sysname, float(m.group(4)))].append(t)
-for f in glob.glob("../phase3-films/data/cool_h*_s*.dat"):
+for f in glob.glob("../phase03-films/data/cool_h*_s*.dat"):
     h = int(re.search(r"cool_h(\d+)_", f).group(1))
     t = tg_of(f)
     if t is not None:
         tg[(h, 1e-3)].append(t)
-for f in glob.glob("../phase3-films/data/cool_bulkuni_s*.dat"):
+for f in glob.glob("../phase03-films/data/cool_bulkuni_s*.dat"):
     t = tg_of(f)
     if t is not None:
         tg[("bulk", 1e-3)].append(t)

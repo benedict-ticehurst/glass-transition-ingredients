@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"; K="-var dt 0.01 -var skin 0.5 -var nev 50"
 P="-var nrel 40000 -var neq 100000 -var B 100000 -var nblk 2"
 src() { case $1 in h3) echo ../phase40-thin3/data/equil_h3_s$2.data;; h4) echo ../phase26-thinner/data/equil_h4_s$2.data;;
-  h6) [ $2 -le 6 ] && echo ../phase3-films/data/equil_h6_s$2.data || echo ../phase21-thin-stats/data/equil_h6_s$2.data;; esac; }
+  h6) [ $2 -le 6 ] && echo ../phase03-films/data/equil_h6_s$2.data || echo ../phase21-thin-stats/data/equil_h6_s$2.data;; esac; }
 jobs() {
   for T in 0.40 0.43 0.46 0.49 0.52 0.55 0.58; do for w in 2.0 3.70 6.36; do for s in $(seq 1 6); do
     o=a_h6_w${w}_s${s}_T$T

@@ -19,7 +19,7 @@ FIT_TMAX = 0.8
 TB_GRID = np.linspace(0.25, 0.70, 451)
 T_LABEL = 0.44
 MATCH = {0.235: 0.5, 0.78: 2.0}
-P3, P6 = "../phase3-films/data/", "../phase6-supported/data/"
+P3, P6 = "../phase03-films/data/", "../phase06-supported/data/"
 
 
 def hinge_fit(T, y):

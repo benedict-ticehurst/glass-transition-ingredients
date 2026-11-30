@@ -47,10 +47,10 @@ def hinge(T, y, grid=GRID):
 
 def p21(x, s):
     if x == "bulk":
-        return f"../phase3-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}/data/cool_bulkuni_s{s}.dat"
+        return f"../phase03-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}/data/cool_bulkuni_s{s}.dat"
     if x == "free":
-        return f"../phase3-films/data/cool_h6_s{s}.dat" if s <= 6 else f"{P21}/data/cool_h6_s{s}.dat"
-    return (f"../phase8-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 3 else f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat"
+        return f"../phase03-films/data/cool_h6_s{s}.dat" if s <= 6 else f"{P21}/data/cool_h6_s{s}.dat"
+    return (f"../phase08-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat" if s <= 3 else f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat"
             if s <= 6 else f"{P21}/data/cool_h6_s{s}_e0.78_r1e-3.dat")
 
 

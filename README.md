@@ -17,15 +17,15 @@ The Kremer–Grest bead-spring polymer (Kremer & Grest, J. Chem. Phys. 92, 5057 
 ## Phases
 | # | Folder | Goal | Key result | Status |
 |---|---|---|---|---|
-| 1 | `phase1-bulk-melt/` | Build and equilibrate melts, N = 10, 20, 50, 100 | MSID plateau, no drift | ✅ all N (N = 100 after 2 parts) |
-| 2 | `phase2-bulk-tg/` | Bulk Tg vs N (NPT cooling at P = 0, reuse 05's ramp) | Flory–Fox fit, Tg(N) = Tg∞ − K/N | ✅ N = 10–100, 6 seeds each |
-| 3 | `phase3-films/` | Free-standing films, h ≈ 6–30σ, Tg from film thickness | Tg(h) curve | ✅ 6 seeds at h = 10, 15; Keddie δ ≈ 1.2–1.3 |
-| 4 | `phase4-layers/` | Mobility vs distance from the surface (layer MSD / τ_α) | width of the mobile layer | ✅ mobile layer grows 1.5σ → 4.7σ from T = 0.60 to 0.47 |
-| 5 | `phase5-rate/` | Does the Tg drop depend on cooling rate? | ΔTg(h) at 3+ rates | ✅ q = 3e-4/1e-3 OK; q = 1e-2 films not resolvable |
-| 6 | `phase6-supported/` | Supported film on an attractive wall; map to PS units | Tg up or down? ΔTg vs ε_w | ✅ substrate removes most of the drop; never above bulk |
-| 7 | `phase7-substrate-layers/` | Layer dynamics across supported films (ε_w = 0.5, 2.0) | how slow is the substrate layer? | ✅ smooth wall = fast layer, not slow; weak wall ≈ 2nd free surface |
-| 8 | `phase8-rough/` | Rough (frozen FCC) substrate at the same adsorption energy as Phase 6/7 | does roughness slow the substrate layer / raise Tg? | ✅ no film-Tg effect; strong rough substrate → slow layer (10× bulk at T = 0.50, > 18× at 0.47); weak one still fast |
-| 9 | `phase9-crossover/` | Rough substrate, scan adsorption strength (h = 10, 6 seeds) | |E_ad| at which film Tg = bulk | ✅ no crossing up to |E_ad| = 5.7: ΔTg plateaus at ≈ −0.01 |
+| 1 | `phase01-bulk-melt/` | Build and equilibrate melts, N = 10, 20, 50, 100 | MSID plateau, no drift | ✅ all N (N = 100 after 2 parts) |
+| 2 | `phase02-bulk-tg/` | Bulk Tg vs N (NPT cooling at P = 0, reuse 05's ramp) | Flory–Fox fit, Tg(N) = Tg∞ − K/N | ✅ N = 10–100, 6 seeds each |
+| 3 | `phase03-films/` | Free-standing films, h ≈ 6–30σ, Tg from film thickness | Tg(h) curve | ✅ 6 seeds at h = 10, 15; Keddie δ ≈ 1.2–1.3 |
+| 4 | `phase04-layers/` | Mobility vs distance from the surface (layer MSD / τ_α) | width of the mobile layer | ✅ mobile layer grows 1.5σ → 4.7σ from T = 0.60 to 0.47 |
+| 5 | `phase05-rate/` | Does the Tg drop depend on cooling rate? | ΔTg(h) at 3+ rates | ✅ q = 3e-4/1e-3 OK; q = 1e-2 films not resolvable |
+| 6 | `phase06-supported/` | Supported film on an attractive wall; map to PS units | Tg up or down? ΔTg vs ε_w | ✅ substrate removes most of the drop; never above bulk |
+| 7 | `phase07-substrate-layers/` | Layer dynamics across supported films (ε_w = 0.5, 2.0) | how slow is the substrate layer? | ✅ smooth wall = fast layer, not slow; weak wall ≈ 2nd free surface |
+| 8 | `phase08-rough/` | Rough (frozen FCC) substrate at the same adsorption energy as Phase 6/7 | does roughness slow the substrate layer / raise Tg? | ✅ no film-Tg effect; strong rough substrate → slow layer (10× bulk at T = 0.50, > 18× at 0.47); weak one still fast |
+| 9 | `phase09-crossover/` | Rough substrate, scan adsorption strength (h = 10, 6 seeds) | |E_ad| at which film Tg = bulk | ✅ no crossing up to |E_ad| = 5.7: ΔTg plateaus at ≈ −0.01 |
 | 10 | `phase10-local-tg/` | Layer-resolved Tg (8 equal-count slabs) for free / smooth / rough films, h = 20 | does the slow adsorbed layer have Tg > bulk? | ✅ the bottom slab on the rough strong substrate has a thickness bend at ≈ 0.53–0.60 (bulk 0.466). ⚠️ Phase 12: this bend is an equilibrium effect, not a Tg |
 | 11 | `phase11-replication/` | Replicate Phase 10 with 6 new seeds (4–9), analysed independently, then pooled | does the substrate-layer Tg > bulk survive? | ✅ 4 of 5 criteria pass: rough-0.78 bottom slab +0.11 (new seeds, 5/6+), +0.13 pooled (8/9+). Smooth-wall bump = noise. Free-film symmetry fails (0.049 > 0.035) → outer-slab noise floor ≈ 0.05. ⚠️ Phase 12: bend reproducible, but not a glass transition |
 | 12 | `phase12-kinetic/` | Is the adsorbed-layer local Tg a real (kinetic) glass transition? Dynamics, structure, isothermal check, cooling rate | what does the slab-0 'Tg ≈ 0.61' measure? | ✅ not segmental freezing (layer τ ≈ 3 there), but the slow *filling* of the first adsorbed layer freezes in at ≈ 0.62 (q = 1e-3), strongly rate dependent. 2 of 4 rate predictions pass; slab thickness is a poor observable |
@@ -71,7 +71,7 @@ The Kremer–Grest bead-spring polymer (Kremer & Grest, J. Chem. Phys. 92, 5057 
 
 ## Phase 1: bulk melts — how to run
 ```bash
-cd phase1-bulk-melt
+cd phase01-bulk-melt
 ./run_equil.sh          # builds chains, push-off, WCA equilibration; 4 jobs at a time
 python msid.py          # equilibration check -> figures/msid.png
 ```
@@ -105,7 +105,7 @@ The end state of part 1 is backed up as `data/equil_N100_part1.data`.
 
 ## Phase 2: bulk Tg vs N — how to run
 ```bash
-cd phase2-bulk-tg
+cd phase02-bulk-tg
 ./run_cool.sh            # N = 10, 20, 50 x 3 seeds at q = 1e-3 (~30-40 min)
 ./progress.sh            # watch
 python analyze_tg.py     # -> figures/tg_vs_N.png, Flory-Fox fit
@@ -147,7 +147,7 @@ Flory–Fox: **Tg∞ = 0.444, K = 0.140** (N = 100 confirms saturation)
 
 ## Phase 3: free-standing films — how to run
 ```bash
-cd phase3-films
+cd phase03-films
 ./run_films.sh        # h = 6 10 15 20 30 x seeds 1 2 3: build -> walls equil -> release + cool
 ./progress.sh
 python analyze_films.py
@@ -189,7 +189,7 @@ Lesson: **the reference must be measured under the same mechanical constraint an
 
 ## Phase 4: mobile surface layer — how to run
 ```bash
-cd phase4-layers
+cd phase04-layers
 ./run_layers.sh                  # film h20_s1 + bulk N=50 at T = 0.60, 0.55, 0.50, 0.47
 FILM=h30_s1 ./run_layers.sh      # another film (after the first batch finishes!)
 python layers.py --film h20_s1   # -> figures/layers.png, layers_summary.csv
@@ -216,14 +216,14 @@ python layers.py --film h20_s1   # -> figures/layers.png, layers_summary.csv
 
 ## Phase 5: cooling rate × confinement — how to run
 ```bash
-cd phase5-rate
+cd phase05-rate
 ./run_rate.sh                    # h = 6, 10, 20 + fixed-area bulk, q = 3e-4 and 1e-2, seeds 1-3
 ./run_rate.sh --dry              # list the jobs without running
 RATES="1e-4" HS="6 20" ./run_rate.sh   # stretch: one more decade (slow!)
 ./progress.sh
 python analyze_rate.py           # -> figures/rate.png
 ```
-- It uses the Phase 3 equilibrated films and the identical protocol (`in.film_cool` and `in.bulk_uniaxial` are copies with rate-tagged filenames). The q = 1e-3 points are read from `../phase3-films`.
+- It uses the Phase 3 equilibrated films and the identical protocol (`in.film_cool` and `in.bulk_uniaxial` are copies with rate-tagged filenames). The q = 1e-3 points are read from `../phase03-films`.
 - ΔTg is always measured against the **fixed-area** bulk at the **same** rate.
 - The question: does |ΔTg| shrink at slower cooling? (Many argue the free-surface effect is partly kinetic: the surface layer stays equilibrated longer.) Also, is dTg/dlog q different for films and bulk?
 
@@ -243,7 +243,7 @@ Robustness check: repeat with seed-averaged curves + bootstrap, and hinge T ≤ 
 
 ## Phase 6: supported films — how to run
 ```bash
-cd phase6-supported
+cd phase06-supported
 ./run_supp.sh                    # eps_w = 0.5, 1.0, 2.0 x h = 6-30 x seeds 1-3 (45 jobs, ~1 h on 14 cores)
 ./run_supp.sh --dry              # list the jobs
 ./progress.sh                    # live (or ./progress.sh --once)
@@ -279,7 +279,7 @@ Robustness: I repeated the analysis with seed-averaged curves + bootstrap and hi
 
 ## Phase 7: dynamics across a supported film — how to run
 ```bash
-cd phase7-substrate-layers
+cd phase07-substrate-layers
 ./run_supp_layers.sh             # h20_s1 on eps_w = 0.5 and 2.0, T = 0.60/0.55/0.50/0.47, 2 threads each (8 jobs)
 ./run_supp_layers.sh --dry
 ./progress.sh                    # live (or --once)
@@ -308,7 +308,7 @@ python supp_layers.py            # -> figures/supp_layers.png, supp_layers_summa
 
 ## Phase 8: rough substrate — how to run
 ```bash
-cd phase8-rough
+cd phase08-rough
 ./run_rough.sh                   # 8 layer jobs (h20_s1 x 2 eps x 4 T) + 18 cooling jobs (h = 6/10/20 x 2 eps x 3 seeds)
 ./run_rough.sh --dry             # list the jobs;  PART=cool or PART=layers runs one part only
 ./progress.sh                    # live (or --once)
@@ -345,13 +345,13 @@ python rough_layers.py           # tau(z)/tau_bulk, rough vs smooth overlay     
 
 ## Phase 9: when does the substrate win? — how to run
 ```bash
-cd phase9-crossover
+cd phase09-crossover
 ./run_cross.sh                   # h = 10, rough substrate, eps_ps = 1.0/1.3/1.6/2.0 x seeds 1-6 + seeds 4-6 at 0.235/0.78 (30 jobs)
 ./run_cross.sh --dry
 ./progress.sh
 python analyze_cross.py          # dTg vs |E_ad| for rough and smooth -> figures/crossover.png
 ```
-- Inputs are copies of `phase8-rough/in.rough_setup` and `in.rough_cool` (identical protocol). Seeds 1–3 at ε_ps 0.235 and 0.78 are read from `../phase8-rough`.
+- Inputs are copies of `phase08-rough/in.rough_setup` and `in.rough_cool` (identical protocol). Seeds 1–3 at ε_ps 0.235 and 0.78 are read from `../phase08-rough`.
 - The x axis is the **measured** adsorption energy per area at T = 1, so the rough and smooth substrates share one axis.
 - A linear fit of the rough points gives the |E_ad| at which ΔTg = 0. That is the point where the substrate's slowing outweighs the free surface's speed-up.
 - Launch: a background waiter starts `JOBS=8 ./run_cross.sh` when the 18 Phase 8 cooling jobs are done. The 8 Phase 8 layer jobs keep the other 8 cores. **Don't start run_cross.sh by hand while that waiter exists** (`pgrep -af run_cross`).
@@ -392,7 +392,7 @@ python local_tg.py               # local Tg per slab -> figures/local_tg.png, lo
 python local_tg.py --ns 6        # coarser slabs (less noise)
 ```
 - **Why:** Phases 8 and 9 showed a real slow layer at the rough, strong substrate (10× bulk τ), but the film Tg from h(T) didn't move. h(T) is dominated by the free surface, so this phase measures Tg *per layer*.
-- **Inputs:** copies of the original cooling inputs (`in.free_cool` ← phase5-rate, `in.smooth_cool` ← phase6, `in.rough_cool` ← phase8). Each adds only a z-only dump (5 frames per ΔT = 0.01 window). Same seeds, so the **global Tg must reproduce Phases 3/6/8**, a built-in check.
+- **Inputs:** copies of the original cooling inputs (`in.free_cool` ← phase05-rate, `in.smooth_cool` ← phase6, `in.rough_cool` ← phase8). Each adds only a z-only dump (5 frames per ΔT = 0.01 window). Same seeds, so the **global Tg must reproduce Phases 3/6/8**, a built-in check.
 - **Method (`local_tg.py`):**
   - Each frame is split by z-rank into NS slabs with equal bead counts; slab 0 is the substrate side.
   - Slab thickness is t_k = √(12 var z_k), the same estimator as h_eff. It is averaged in 0.01 T windows, then fit with the hinge (T ≤ 0.8) to give the local Tg_k.
@@ -438,7 +438,7 @@ python local_tg.py --seeds 4 5 6 7 8 9     # independent replication (new seeds 
 python local_tg.py                          # all 9 seeds pooled
 python local_tg.py --tmax 0.9               # fit-range sensitivity
 ```
-- New films go to `phase3-films/data/equil_h20_s4..9.data` and the cooling outputs to `phase10-local-tg/`, so every earlier script can use them.
+- New films go to `phase03-films/data/equil_h20_s4..9.data` and the cooling outputs to `phase10-local-tg/`, so every earlier script can use them.
 - `local_tg.py` changes for this phase:
   - `--seeds` and `--tmax` options;
   - hinge grid widened 0.70 → 0.75, with `*` marking fits at the edge;
@@ -839,7 +839,7 @@ python strong.py    # local Tg vs eps, residence, anneal excess and its survival
 ## Phase 17: thin films on the strong substrate — how to run
 ```bash
 cd phase17-thin
-./run_thin.sh       # stage 1: h = 8 (seeds 1-6) and h = 6 (seeds 4-6) films + free-standing cooling in ../phase3-films
+./run_thin.sh       # stage 1: h = 8 (seeds 1-6) and h = 6 (seeds 4-6) films + free-standing cooling in ../phase03-films
                     # stage 2: rough substrate, eps 0.78 / 1.3 / 2.0, h = 6 and 8, seeds 1-6 (33 jobs)
 watch -n 30 ./progress.sh
 python thin.py      # film Tg vs h and eps, free vs supported, paired by seed -> figures/thin.png, thin_summary.csv
@@ -1639,11 +1639,11 @@ python msid_check.py > logs/msid_check.out
 python bulkmelts.py
 ```
 - **Why:**
-  - Every film − bulk number in the project uses the bulk reference, and all its "seeds" (Phase 2's, the 18 fixed-area ones) start from one melt, `phase1-bulk-melt/data/equil_N50.data`, and differ only in velocities. They relax 350τ before cooling, below the N = 50 Rouse time (≈ 900τ). Films, by contrast, are built independently per seed (`REVIEW.md` item 6).
+  - Every film − bulk number in the project uses the bulk reference, and all its "seeds" (Phase 2's, the 18 fixed-area ones) start from one melt, `phase01-bulk-melt/data/equil_N50.data`, and differ only in velocities. They relax 350τ before cooling, below the N = 50 Rouse time (≈ 900τ). Films, by contrast, are built independently per seed (`REVIEW.md` item 6).
   - So the reference sd (0.008 volume, 0.005 energy) and its standard error may be underestimated, and its mean carries one configuration's bias.
   - Phase 28 made this more pressing: even the interiors of 17σ films read 0.008–0.020 below bulk by energy.
 - **Method:**
-  - 16 melts, each built and equilibrated with the Phase 1 protocol (`build_melt.py` with chain seed 100 + m; push-off, then WCA + Langevin for 500 000 steps = 5000τ, Langevin seed 4928 + 100m). The input is `phase1-bulk-melt/in.equil` with only file names changed.
+  - 16 melts, each built and equilibrated with the Phase 1 protocol (`build_melt.py` with chain seed 100 + m; push-off, then WCA + Langevin for 500 000 steps = 5000τ, Langevin seed 4928 + 100m). The input is `phase01-bulk-melt/in.equil` with only file names changed.
   - Each melt is cooled twice at fixed area with velocity seeds 1 and 2, with Phase 28's `in.bulk_uniaxial`, where only the source file and the output name are variables. So both observables (Lz and PE per bead) are recorded exactly as for the 18 old runs.
   - Smoke test (short equilibration and fast cooling, in `smoke/`, checked only for errors and file format): both inputs run.
 - **Pre-declared analysis (`msid_check.py`, `bulkmelts.py`, written before the runs):**

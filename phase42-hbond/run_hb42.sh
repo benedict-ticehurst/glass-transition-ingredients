@@ -1,6 +1,6 @@
 #!/bin/bash
 # Phase 42 (Track C): reversible single site-bead bonds (in.hb_run). h = 6 films on rough eps 0.78 with 256 bond sites,
-# seeds 1-8 (1-6 from ../phase3-films, 7-8 from ../phase21-thin-stats; velocity seed 11111*s as Phase 22).
+# seeds 1-8 (1-6 from ../phase03-films, 7-8 from ../phase21-thin-stats; velocity seed 11111*s as Phase 22).
 # Arms (pon, poff per 20-step check; lifetime at 0.52 ~ 0.1/(0.37 poff) tau, K = pon/poff):
 #   lj       : pon 0 (plain LJ sites, the Phase 15/39 control)
 #   k1t1600  : K 1, lifetime ~1600 tau     k1t5400 : K 1, ~5400 tau     k1t21600 : K 1, ~21600 tau
@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 SEEDS=${SEEDS:-$(seq 1 8)}
 JOBS=${JOBS:-16}
 L="lmp -sf omp -pk omp 1"
-src() { [ $1 -le 6 ] && echo ../phase3-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
+src() { [ $1 -le 6 ] && echo ../phase03-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
 arms="lj:0:1e-4 k1t1600:1.7e-4:1.7e-4 k1t5400:5e-5:5e-5 k1t21600:1.25e-5:1.25e-5 k5t5400:2.5e-4:5e-5 k5t21600:6.25e-5:1.25e-5"
 job() {  # lbl args...
   local lbl=$1; shift

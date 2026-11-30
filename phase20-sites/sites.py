@@ -25,7 +25,7 @@ os.chdir(HERE)
 SEEDS = [1, 2, 3, 4, 5, 6]
 SYS = ["0.78", "3.0", "6.0"]          # "0.78" = plain substrate (control), others = eps_site
 TB = 0.4662
-P8, P13, P14, P15, P16, P17 = (f"../{d}/data" for d in ("phase8-rough", "phase13-local-volume", "phase14-anneal",
+P8, P13, P14, P15, P16, P17 = (f"../{d}/data" for d in ("phase08-rough", "phase13-local-volume", "phase14-anneal",
                                                         "phase15-reheat", "phase16-strong", "phase17-thin"))
 ok = lambda *p: all(os.path.exists(x) for x in p)
 

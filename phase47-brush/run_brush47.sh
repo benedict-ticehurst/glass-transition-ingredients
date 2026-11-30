@@ -5,7 +5,7 @@
 cd "$(dirname "$0")"
 JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"; K="-var dt 0.01 -var skin 0.5 -var nev 50 -var rate 1e-3"
 declare -A SG=([10]=0.2 [20]=0.1 [50]=0.04 [100]=0.02)
-h6() { [ $1 -le 6 ] && echo ../phase3-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
+h6() { [ $1 -le 6 ] && echo ../phase03-films/data/equil_h6_s$1.data || echo ../phase21-thin-stats/data/equil_h6_s$1.data; }
 jobs() {
   for g in 100 50 20 10; do for s in $(seq 1 12); do
     t=g${g}_s$s; c=""

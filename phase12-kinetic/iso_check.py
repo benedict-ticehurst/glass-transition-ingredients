@@ -58,9 +58,9 @@ def nframes(path):
 
 print("t0 = slab-0 thickness, t7 = top slab, n1 = layer-1 beads/sigma^2, f_low = hollow fraction")
 for sysname, rough, iso_pat, dump, cool in [
-        ("rough 0.78", True, "../phase8-rough/dumps/h20_s1_e0.78_T{T:.2f}_b{b}.lammpstrj",
+        ("rough 0.78", True, "../phase08-rough/dumps/h20_s1_e0.78_T{T:.2f}_b{b}.lammpstrj",
          "../phase10-local-tg/dumps/z_rough_h20_s1_e0.78_r1e-3.lammpstrj", "../phase10-local-tg/data/cool_rough_h20_s1_e0.78_r1e-3.dat"),
-        ("free", False, "../phase4-layers/dumps/h20_s1_T{T:.2f}_b{b}.lammpstrj",
+        ("free", False, "../phase04-layers/dumps/h20_s1_T{T:.2f}_b{b}.lammpstrj",
          "../phase10-local-tg/dumps/z_free_h20_s1_r1e-3.lammpstrj", "../phase10-local-tg/data/cool_free_h20_s1_r1e-3.dat")]:
     print(f"\n== {sysname} (h20_s1)")
     print(f"{'T':>5} {'state':>22} {'t0':>6} {'t7':>6} {'n1':>6} {'f_low':>6}")

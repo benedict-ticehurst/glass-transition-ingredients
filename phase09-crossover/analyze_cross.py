@@ -1,7 +1,7 @@
 """Phase 9: at what adsorption strength does a film on the rough substrate get Tg > bulk?
 
 h = 10 films, rough FCC substrate, q = 1e-3, hinge fit of h_eff(T), T <= 0.8 (as Phases 3/6/8).
-Data: this folder (eps_ps = 1.0-2.0, seeds 1-6; 0.235/0.78 seeds 4-6) + ../phase8-rough (0.235/0.78 seeds 1-3).
+Data: this folder (eps_ps = 1.0-2.0, seeds 1-6; 0.235/0.78 seeds 4-6) + ../phase08-rough (0.235/0.78 seeds 1-3).
 x axis: the measured adsorption energy per area near T = 1 (column 6, first 5 windows), so the
 smooth-wall points of Phase 6 (same quantity) can be placed on the same axis.
 Crossover: linear fit of dTg vs |E_ad| through the rough points, solved for dTg = 0.
@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 FIT_TMAX = 0.8
 TB_GRID = np.linspace(0.25, 0.70, 451)
 H = 10
-P3, P6 = "../phase3-films/data/", "../phase6-supported/data/"
+P3, P6 = "../phase03-films/data/", "../phase06-supported/data/"
 
 
 def hinge_fit(T, y):
@@ -59,7 +59,7 @@ print(f"Bulk (fixed area): {tg_b:.3f} ± {tg_b_se:.3f}    free-standing h={H}: {
       f" (dTg {np.mean(free) - tg_b:+.3f})")
 
 rough = defaultdict(list)
-for f in glob.glob(f"data/cool_h{H}_s*_e*_r1e-3.dat") + glob.glob(f"../phase8-rough/data/cool_h{H}_s*_e*_r1e-3.dat"):
+for f in glob.glob(f"data/cool_h{H}_s*_e*_r1e-3.dat") + glob.glob(f"../phase08-rough/data/cool_h{H}_s*_e*_r1e-3.dat"):
     e = float(re.search(r"_e([\d.]+)_r", f).group(1))
     r = tg_ead(f, per_area=True)
     if r:

@@ -6,8 +6,8 @@
 #   144 runs, ≈ 5.5 h on 16 cores. Don't start a second copy (check pgrep -c -x lmp).
 cd "$(dirname "$0")"
 JOBS=${JOBS:-16}; L="lmp -sf omp -pk omp 1"; P="-var nrel 40000 -var neq 100000 -var B 100000 -var nblk 2"
-src() { [ $2 = h20 ] && echo ../phase3-films/data/equil_h20_s$1.data && return
-        [ $1 -le 6 ] && echo ../phase3-films/data/equil_h6_s$1.data || echo ../phase25-under/data/equil_h6_s$1.data; }
+src() { [ $2 = h20 ] && echo ../phase03-films/data/equil_h20_s$1.data && return
+        [ $1 -le 6 ] && echo ../phase03-films/data/equil_h6_s$1.data || echo ../phase25-under/data/equil_h6_s$1.data; }
 job() {  # kind h s T
   local o=$1_$2_s$3_T$4 f=$(src $3 $2)
   [ -s data/final_$o.data ] && return

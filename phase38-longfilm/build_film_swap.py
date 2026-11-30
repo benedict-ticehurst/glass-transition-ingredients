@@ -1,9 +1,9 @@
-"""Phase 38 copy of ../phase3-films/build_film.py. Only change: molecule ID = mirrored position along the chain,
+"""Phase 38 copy of ../phase03-films/build_film.py. Only change: molecule ID = mirrored position along the chain,
 min(i, N-1-i) + 1, so that fix bond/swap makes only length-conserving inter-chain double bridges (Phase 37).
 
 Build a Kremer-Grest polymer film (slab) as a LAMMPS data file.
 
-Same chain statistics as phase1-bulk-melt/build_melt.py, but chains are grown
+Same chain statistics as phase01-bulk-melt/build_melt.py, but chains are grown
 inside a slab z in [1, h+1] (box z in [0, h+2]). Any step that would leave the
 slab is mirrored back in, which keeps every bond length exact.
 The box is periodic in x, y; z is closed by walls in in.film_equil.

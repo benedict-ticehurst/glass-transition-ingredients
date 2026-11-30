@@ -63,7 +63,7 @@ ax[0].set_title("a  Supported films stay at bulk Tg; free films drop", loc="left
 ax[0].legend(fontsize=8, loc="lower right")
 
 # b: interfacial relaxation time / bulk vs T
-L8 = rd(f"{B}/phase8-rough/rough_layers_summary.csv")
+L8 = rd(f"{B}/phase08-rough/rough_layers_summary.csv")
 for key, eps, col in (("r0.78", "0.78", "sub_over_bulk"), ("r0.235", "0.235", "sub_over_bulk"), ("free", None, "top_over_bulk")):
     rows = [x for x in L8 if eps is None or x["eps_ps"] == eps]
     if eps is None:      # free surface: average the two films' top layers at each T

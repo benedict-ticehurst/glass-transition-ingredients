@@ -25,11 +25,11 @@ def hinge(T, y, grid=TB_GRID):
     return best[1]
 
 def path(x, s):
-    if x == "bulk": return f"../phase3-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}data/cool_bulkuni_s{s}.dat"
+    if x == "bulk": return f"../phase03-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}data/cool_bulkuni_s{s}.dat"
     if x == "plain": return f"data/cool_h4_s{s}_e0.78_r1e-3.dat"
     if x == "under": return f"data/cool_h9.5_s{s}_m3050.dat"
     if x == "plain6":
-        if s <= 3: return f"../phase8-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat"
+        if s <= 3: return f"../phase08-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat"
         if s <= 6: return f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat"
         if s <= 30: return f"{P21}data/cool_h6_s{s}_e0.78_r1e-3.dat"
         return f"{P25}data/cool_h6_s{s}_e0.78_r1e-3.dat"

@@ -35,9 +35,9 @@ def hinge(T, y, grid=TB_GRID):
 
 def path(x, s):
     if x == "bulk":
-        return f"../phase3-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}data/cool_bulkuni_s{s}.dat"
+        return f"../phase03-films/data/cool_bulkuni_s{s}.dat" if s <= 6 else f"{P21}data/cool_bulkuni_s{s}.dat"
     if x == "plain":
-        if s <= 3: return f"../phase8-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat"
+        if s <= 3: return f"../phase08-rough/data/cool_h6_s{s}_e0.78_r1e-3.dat"
         if s <= 6: return f"../phase17-thin/data/cool_h6_s{s}_e0.78_r1e-3.dat"
         if s <= 30: return f"{P21}data/cool_h6_s{s}_e0.78_r1e-3.dat"
         return f"data/cool_h6_s{s}_e0.78_r1e-3.dat"

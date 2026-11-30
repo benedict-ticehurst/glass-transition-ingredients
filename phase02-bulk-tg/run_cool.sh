@@ -12,7 +12,7 @@ SEEDS=${SEEDS:-"11111 22222 33333"}
 JOBS=${JOBS:-9}
 
 for N in $NS; do
-  [ -s ../phase1-bulk-melt/data/equil_N${N}.data ] || { echo "no Phase 1 melt for N=$N" >&2; continue; }
+  [ -s ../phase01-bulk-melt/data/equil_N${N}.data ] || { echo "no Phase 1 melt for N=$N" >&2; continue; }
   for r in $RATES; do
     for s in $SEEDS; do
       tag=N${N}_r${r}_s${s}

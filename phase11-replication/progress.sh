@@ -2,10 +2,10 @@
 # Live progress of Phase 11 (Ctrl-C to quit). One-shot: ./progress.sh --once
 cd "$(dirname "$0")"
 show() {
-  echo "Stage 1 (equilibration, ../phase3-films):"
+  echo "Stage 1 (equilibration, ../phase03-films):"
   for s in 4 5 6 7 8 9; do
-    t=h20_s$s; log=../phase3-films/logs/log.equil_$t
-    if [ -s ../phase3-films/data/equil_$t.data ]; then st=done
+    t=h20_s$s; log=../phase03-films/logs/log.equil_$t
+    if [ -s ../phase03-films/data/equil_$t.data ]; then st=done
     elif [ -f $log ]; then st="step $(grep -E '^ +[0-9]+ +[0-9.]+ ' $log | tail -1 | awk '{print $1}')"; else st=waiting; fi
     printf "  %-10s %s\n" $t "$st"
   done
